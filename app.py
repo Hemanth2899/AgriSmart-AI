@@ -64,6 +64,9 @@ def create_app(config=Config):
                     db.session.rollback(); print("notify error for user", u.id, e)
         print("Checked", n, "farmers")
 
+    with app.app_context():
+        setup_db()
+
     return app
 
 app = create_app()
