@@ -1,0 +1,21 @@
+{% extends "app_base.html" %}{% block content %}<div class="card-ai p-4 mb-3"><h4 data-i18n="add_crop"></h4>
+<form id="cf" class="row g-2"><div class="col-md-3"><select name="crop_key" id="ck" class="form-select" required></select></div><div class="col-md-3"><select name="field_id" id="cfld" class="form-select"></select></div>
+<div class="col-md-2"><input name="variety" class="form-control" data-i18n-ph="variety"></div><div class="col-md-2"><input name="planting_date" type="date" class="form-control" required></div><div class="col-md-2"><input name="duration_days" id="dur" type="number" class="form-control" data-i18n-ph="duration"></div>
+<div class="col-12"><button class="btn btn-agri" data-i18n="add"></button> <span class="small text-muted">Typical duration is pre-filled; change it to match your variety.</span></div></form></div>
+<div id="crops"></div><div class="card-ai p-4 mt-3"><h5 data-i18n="upcoming_tasks"></h5><div id="tasks"></div></div>{% endblock %}
+{% block scripts %}<script>let C=[],T=[];const ICON={fertilizer:'droplet-half',irrigation:'water',weed:'scissors',inspection:'search',harvest:'basket'};
+async function init(){const m=await loadMeta();fillSelect(ck,Object.entries(m.crops).map(([k,v])=>({v:k,l:pick(v,'')||(L()==='te'?v.te:v.en)})));ck.onchange=()=>dur.value=m.crops[ck.value]?.duration||'';
+ const f=await API('/api/fields');fillSelect(cfld,f.map(x=>({v:x.id,l:x.name})));load()}
+async function load(){C=await API('/api/crops');T=await API('/api/tasks');render()}
+function render(){crops.innerHTML=C.map(c=>`<div class="card-ai p-3 mb-3"><div class="d-flex justify-content-between"><h5>${esc(pick(c,'crop'))} <small class="text-muted">${esc(c.variety||'')} ${esc(c.field_name||'')}</small></h5>
+<span><button class="btn btn-sm btn-outline-agri" onclick="harv(${c.id})">${c.status==='active'?'🌾':'↩'}</button> <button class="btn btn-sm btn-outline-danger" onclick="del(${c.id})"><i class="bi bi-trash"></i></button></span></div>
+<div class="progress my-2"><div class="progress-bar" style="width:${c.percent}%">${c.percent}%</div></div>
+<div class="small">${t('stage')}: <b>${esc(pick(c.stage,'name'))}</b> · ${t('days_elapsed')}: ${c.days_elapsed} · ${t('days_left')}: ${c.days_remaining} · ${t('harvest_window')}: ${c.harvest_from} → ${c.harvest_to} ${c.overdue?'⚠':''}</div>
+<button class="btn btn-link btn-sm p-0" onclick="stg(${c.id},this)">${t('stage')} ▾</button><div class="small mt-1" id="s${c.id}"></div></div>`).join('');
+ tasks.innerHTML=T.filter(x=>!x.completed||true).slice(0,60).map(x=>`<div class="d-flex justify-content-between border-bottom py-1 small ${x.completed?'text-decoration-line-through text-muted':''}"><span>${x.overdue?'⚠ ':''}<i class="bi bi-${ICON[x.task_type]||'check'}"></i> ${esc(pick(x,'title'))} · ${esc(pick(x,'crop'))} · ${x.due_date}</span><input type="checkbox" ${x.completed?'checked':''} onchange="tg(${x.id})"></div>`).join('')}
+async function tg(i){await API(`/api/tasks/${i}/toggle`,{method:'POST'});load()}
+async function stg(i,b){const r=await API(`/api/crops/${i}/stages`);document.getElementById('s'+i).innerHTML=r.map(s=>`<div>${s.current?'➜ <b>':''}${esc(pick(s,'name'))} (${s.start_date} → ${s.end_date})${s.current?'</b>':''}</div>`).join('')}
+async function harv(i){const c=C.find(x=>x.id===i);await API(`/api/crops/${i}/status`,{method:'PUT',body:{status:c.status==='active'?'harvested':'active'}});load()}
+async function del(i){if(confirm('?')){await API('/api/crops/'+i,{method:'DELETE'});load()}}
+cf.onsubmit=async e=>{e.preventDefault();try{await API('/api/crops',{method:'POST',body:Object.fromEntries(new FormData(cf))});cf.reset();load()}catch(x){fail(x)}};
+window.addEventListener('langchange',()=>{init()});init()</script>{% endblock %}

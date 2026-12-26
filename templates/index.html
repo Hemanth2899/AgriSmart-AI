@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<section class="hero"><div class="container fade-up"><div class="row"><div class="col-lg-7">
+<span class="badge bg-light text-success mb-3"><i class="bi bi-stars"></i> AI · ML · Computer Vision</span>
+<h1 data-i18n="app_name">AgriSmart AI</h1><h4 class="mb-3" data-i18n="tagline"></h4><p class="lead" data-i18n="hero_sub"></p>
+<a href="/login" class="btn btn-light btn-lg me-2" data-i18n="get_started"></a><a href="#features" class="btn btn-outline-light btn-lg" data-i18n="explore"></a></div></div></div></section>
+<section id="features" class="container py-5"><h2 class="text-center mb-4" data-i18n="features"></h2><div class="row g-4">
+{% for i,k in [('bug','disease'),('layers','soil'),('stars','crop_rec'),('droplet-half','fertilizer'),('water','irrigation'),('cloud-sun','weather'),('graph-up','market'),('chat-dots','assistant')] %}
+<div class="col-6 col-md-3"><div class="card-ai p-3 h-100 text-center"><div class="icon-pill mx-auto mb-2"><i class="bi bi-{{i}}"></i></div><h6 data-i18n="{{k}}"></h6></div></div>{% endfor %}</div></section>
+<section id="how" class="py-5" style="background:#e9f7ed"><div class="container"><h2 class="text-center mb-4" data-i18n="how_it_works"></h2><div class="row g-4">
+{% for n in [1,2,3,4] %}<div class="col-6 col-md-3 text-center"><div class="display-5 fw-bold text-success">{{n}}</div><p data-i18n="step{{n}}"></p></div>{% endfor %}</div></div></section>
+<section class="container py-5"><h2 class="text-center mb-4" data-i18n="benefits"></h2><div class="row g-3">{% for n in [1,2,3,4] %}<div class="col-6 col-md-3"><div class="card-ai p-3 text-center h-100"><i class="bi bi-check-circle-fill text-success fs-3"></i><p class="mb-0 mt-2" data-i18n="ben{{n}}"></p></div></div>{% endfor %}</div></section>
+<section class="container pb-5 text-center"><h2 data-i18n="regions"></h2><p class="lead" data-i18n="region_text"></p></section>
+<section id="contact" class="py-5" style="background:#e9f7ed"><div class="container text-center"><h2 data-i18n="contact"></h2><p>created by  Yarragudi Hemanth/· <span data-i18n="kisan"></span></p></div></section>
+<footer class="py-3 text-center small"><span data-i18n="app_name"></span> · <span data-i18n="tagline"></span></footer>{% endblock %}

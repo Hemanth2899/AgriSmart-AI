@@ -1,0 +1,17 @@
+{% extends "app_base.html" %}{% block content %}
+<div class="card-ai p-4 mb-3" style="background:linear-gradient(120deg,#14532d,#1b7f3b);color:#fff"><h4><span data-i18n="welcome"></span>, <span id="wn"></span></h4><div id="wloc" class="small"></div></div>
+<div class="row g-3 mb-3" id="stats"></div>
+<div class="card-ai p-3 mb-3"><h5 data-i18n="active_crops"></h5><div id="crops" class="row g-3"></div><a href="/crop-calendar" class="btn btn-agri btn-sm mt-3" data-i18n="add_crop"></a></div>
+<div class="row g-3"><div class="col-md-6"><div class="card-ai p-3 h-100"><h5 data-i18n="upcoming_tasks"></h5><div id="tasks"></div></div></div>
+<div class="col-md-6"><div class="card-ai p-3 h-100"><h5 data-i18n="weather"></h5><div id="wx" class="small">...</div><hr><h6 data-i18n="disease"></h6><div id="dh" class="small"></div></div></div></div>{% endblock %}
+{% block scripts %}<script>
+let D,TK,WX;const stage=c=>pick(c.stage,'name');
+function render(){if(!D)return;wn.textContent=D.profile.name||'';wloc.textContent=[D.profile.village,D.profile.mandal,D.profile.district,D.profile.state].filter(Boolean).join(', ')+' · '+(L()==='te'?'తెలుగు':'English');
+ stats.innerHTML=[['total_fields',D.fields_count],['total_area',D.area_acres],['active_crops',D.active_crops.length],['crop_health',`${D.health.attention} ⚠ / ${D.health.no_issues_reported} ✔`]].map(([k,v])=>`<div class="col-6 col-md-3"><div class="card-ai p-3 text-center"><div class="fs-3 fw-bold text-success">${esc(v)}</div><div class="small">${t(k)}</div></div></div>`).join('');
+ crops.innerHTML=D.active_crops.map(c=>`<div class="col-md-6"><div class="p-3 border rounded-4"><b>${esc(pick(c,'crop'))}</b> <span class="text-muted small">${esc(c.field_name||'')}</span><div class="progress my-2"><div class="progress-bar" style="width:${c.percent}%"></div></div><div class="small">${t('stage')}: ${esc(stage(c))} · ${t('days_elapsed')}: ${c.days_elapsed} · ${t('days_left')}: ${c.days_remaining}</div></div></div>`).join('')||'<p class="text-muted">—</p>';
+ tasks.innerHTML=(TK||[]).slice(0,6).map(x=>`<div class="d-flex justify-content-between border-bottom py-1 small"><span>${x.overdue?'⚠ ':''}${esc(pick(x,'title'))}<br><span class="text-muted">${esc(pick(x,'crop'))} · ${x.due_date}</span></span><button class="btn btn-sm btn-outline-agri" onclick="done(${x.id})">✔</button></div>`).join('')||'<p class="text-muted">—</p>';
+ dh.innerHTML=D.disease_history.map(h=>`<div>${h.date}: ${esc(h.crop||'?')} / ${esc(h.disease||t('unknown'))} (${h.status})</div>`).join('')||'—';
+ if(WX)wx.innerHTML=`<b>${WX.location}</b>: ${WX.current.temp}°C, ${esc(pick(WX.current,'desc'))}, ${t('humidity')} ${WX.current.humidity}%<br>${WX.alerts.slice(0,2).map(a=>'⚠ '+esc(a[L()]||a.en)).join('<br>')}`}
+async function done(id){await API(`/api/tasks/${id}/toggle`,{method:'POST'});TK=await API('/api/tasks?upcoming=1');render()}
+(async()=>{try{D=await API('/api/dashboard');if(!D.profile.complete)return location='/register';TK=await API('/api/tasks?upcoming=1');render();WX=await API('/api/weather').catch(()=>null);render()}catch(e){if(e.message!=='auth')fail(e)}})();
+window.addEventListener('langchange',render)</script>{% endblock %}

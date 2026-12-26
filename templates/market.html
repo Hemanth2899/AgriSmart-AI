@@ -1,0 +1,694 @@
+{% extends "app_base.html" %}
+{% block content %}
+
+<div class="card-ai p-4 mb-3">
+
+  <h4 data-i18n="market"></h4>
+
+  <div class="row g-2">
+
+    <div class="col-md-3">
+      <label class="form-label">State</label>
+      <select id="st" class="form-select">
+        <option value="">Select State</option>
+        <option value="Andhra Pradesh">Andhra Pradesh</option>
+        <option value="Telangana">Telangana</option>
+      </select>
+    </div>
+
+    <div class="col-md-3">
+      <label class="form-label">Commodity</label>
+      <select id="cm" class="form-select"></select>
+    </div>
+
+    <div class="col-md-3">
+      <label class="form-label">District</label>
+      <select id="di" class="form-select">
+        <option value="">All districts</option>
+      </select>
+    </div>
+
+    <div class="col-md-3 d-flex align-items-end">
+      <button class="btn btn-agri w-100" id="go" type="button">
+        Search Prices
+      </button>
+    </div>
+
+  </div>
+
+  <div id="bn" class="alert-dev mt-3 d-none small"></div>
+
+  <div id="pr" class="mt-3"></div>
+
+  <div class="table-responsive mt-3">
+
+    <table class="table table-sm align-middle">
+
+      <thead>
+        <tr>
+          <th>Market</th>
+          <th>Variety</th>
+          <th>Minimum (₹/quintal)</th>
+          <th>Maximum (₹/quintal)</th>
+          <th>Modal (₹/quintal)</th>
+          <th>Prediction</th>
+        </tr>
+      </thead>
+
+      <tbody id="tb">
+        <tr>
+          <td colspan="6" class="text-center text-muted">
+            Select state and commodity to view prices.
+          </td>
+        </tr>
+      </tbody>
+
+    </table>
+
+  </div>
+
+  <canvas id="ch" height="100" class="mt-3"></canvas>
+
+  <div class="small text-muted mt-2" id="src"></div>
+
+</div>
+
+{% endblock %}
+
+
+{% block scripts %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+<script>
+
+let R = null;
+let chart = null;
+let S = {};
+let loading = false;
+
+const $ = id => document.getElementById(id);
+
+const T = (en, te) => LANG() === 'te' ? te : en;
+
+
+function setMessage(message, type = 'info') {
+
+  $('bn').classList.remove('d-none');
+  $('bn').className = 'alert alert-' + type + ' mt-3 small';
+  $('bn').textContent = message;
+
+}
+
+
+function clearMessage() {
+
+  $('bn').classList.add('d-none');
+  $('bn').textContent = '';
+
+}
+
+
+function loadingRow(message) {
+
+  $('tb').innerHTML =
+    '<tr><td colspan="6" class="text-center">' +
+    esc(message) +
+    '</td></tr>';
+
+}
+
+
+function fillOptions(element, items, firstText) {
+
+  element.innerHTML = '';
+
+  const first = document.createElement('option');
+
+  first.value = '';
+  first.textContent = firstText;
+
+  element.appendChild(first);
+
+  items.forEach(item => {
+
+    const option = document.createElement('option');
+
+    option.value = item;
+    option.textContent = item;
+
+    element.appendChild(option);
+
+  });
+
+}
+
+
+async function initializeMarket() {
+
+  try {
+
+    loadingRow('Loading market information...');
+
+    const [commodities, profile] = await Promise.all([
+
+      API('/api/market/commodities'),
+
+      API('/api/profile')
+
+    ]);
+
+    S = profile || {};
+
+    fillOptions($('cm'), commodities, 'Select Commodity');
+
+    $('st').value =
+
+      ['Andhra Pradesh', 'Telangana'].includes(S.state)
+
+        ? S.state
+
+        : '';
+
+    if ($('st').value) {
+
+      await loadDistricts();
+
+    }
+
+    loadingRow('Select state and commodity to view prices.');
+
+  } catch (error) {
+
+    loadingRow('Unable to load market information.');
+
+    setMessage(error.message || error, 'danger');
+
+  }
+
+}
+
+
+async function loadDistricts() {
+
+  const state = $('st').value;
+  const commodity = $('cm').value;
+
+  fillOptions($('di'), [], 'All districts');
+
+  if (!state || !commodity) return;
+
+  try {
+
+    const url =
+
+      '/api/market/districts?state=' +
+      encodeURIComponent(state) +
+
+      '&commodity=' +
+      encodeURIComponent(commodity);
+
+    const districts = await API(url);
+
+    fillOptions(
+      $('di'),
+      Array.isArray(districts) ? districts : [],
+      'All districts'
+    );
+
+    if (state === S.state && S.district) {
+
+      $('di').value = S.district;
+
+    }
+
+  } catch (error) {
+
+    setMessage(
+      'Unable to load districts: ' + (error.message || error),
+      'warning'
+    );
+
+  }
+
+}
+
+
+async function loadPrices() {
+
+  if (loading) return;
+
+  const state = $('st').value;
+  const commodity = $('cm').value;
+  const district = $('di').value;
+
+  if (!state) {
+
+    setMessage('Please select Andhra Pradesh or Telangana.', 'warning');
+
+    return;
+
+  }
+
+  if (!commodity) {
+
+    setMessage('Please select a commodity.', 'warning');
+
+    return;
+
+  }
+
+  loading = true;
+
+  clearMessage();
+
+  $('pr').innerHTML = '';
+
+  loadingRow('Fetching government market prices...');
+
+  $('go').disabled = true;
+
+  try {
+
+    const url =
+
+      '/api/market/prices?commodity=' +
+      encodeURIComponent(commodity) +
+
+      '&state=' +
+      encodeURIComponent(state) +
+
+      '&district=' +
+      encodeURIComponent(district);
+
+    R = await API(url);
+
+    displayPrices();
+
+  } catch (error) {
+
+    R = null;
+
+    loadingRow('Unable to fetch market prices.');
+
+    setMessage(
+      error.message || 'Government market service is unavailable.',
+      'danger'
+    );
+
+  } finally {
+
+    loading = false;
+
+    $('go').disabled = false;
+
+  }
+
+}
+
+
+function displayPrices() {
+
+  if (!R) return;
+
+  const rows = Array.isArray(R.rows) ? R.rows : [];
+
+  clearMessage();
+
+  if (R.banner_en) {
+
+    setMessage(
+      LANG() === 'te' ? R.banner_te : R.banner_en,
+      'warning'
+    );
+
+  }
+
+  $('src').textContent =
+
+    (R.source || 'AGMARKNET Government Data') +
+
+    ' | Prices in ₹ per quintal (100 kg)';
+
+  if (!rows.length) {
+
+    loadingRow('No government market prices available for this selection.');
+
+    if (chart) {
+
+      chart.destroy();
+
+      chart = null;
+
+    }
+
+    return;
+
+  }
+
+  $('tb').innerHTML = rows.slice(0, 100).map(row => {
+
+    const button =
+
+      '<button type="button" class="btn btn-sm btn-outline-agri predict-btn"' +
+
+      ' data-market="' + esc(row.market || '') + '"' +
+
+      ' data-variety="' + esc(row.variety || '') + '">' +
+
+      'Predict Tomorrow</button>';
+
+    return `
+
+      <tr>
+
+        <td>
+          ${esc(row.market || '—')}
+          <br>
+          <small class="text-muted">
+            ${esc(row.district || '')} · ${esc(row.price_date || '')}
+          </small>
+        </td>
+
+        <td>${esc(row.variety || '—')}</td>
+
+        <td>₹${Number(row.min_price || 0).toLocaleString('en-IN')}</td>
+
+        <td>₹${Number(row.max_price || 0).toLocaleString('en-IN')}</td>
+
+        <td>
+          <strong>
+            ₹${Number(row.modal_price || 0).toLocaleString('en-IN')}
+          </strong>
+        </td>
+
+        <td>${button}</td>
+
+      </tr>
+
+    `;
+
+  }).join('');
+
+  displayChart(rows);
+
+}
+
+
+function displayChart(rows) {
+
+  if (typeof Chart === 'undefined') return;
+
+  const grouped = {};
+
+  rows.forEach(row => {
+
+    const key =
+
+      row.market + (row.variety ? ' · ' + row.variety : '');
+
+    if (!grouped[key]) grouped[key] = [];
+
+    grouped[key].push(row);
+
+  });
+
+  const markets = Object.keys(grouped).slice(0, 5);
+
+  const dates = [
+
+    ...new Set(rows.map(row => row.price_date))
+
+  ].filter(Boolean).sort();
+
+  const datasets = markets.map(market => {
+
+    const values = grouped[market];
+
+    return {
+
+      label: market,
+
+      data: dates.map(date => {
+
+        const record = values.find(row => row.price_date === date);
+
+        return record ? Number(record.modal_price) : null;
+
+      }),
+
+      spanGaps: true
+
+    };
+
+  });
+
+  if (chart) chart.destroy();
+
+  chart = new Chart($('ch'), {
+
+    type: 'line',
+
+    data: {
+
+      labels: dates,
+
+      datasets: datasets
+
+    },
+
+    options: {
+
+      responsive: true,
+
+      interaction: {
+
+        intersect: false,
+
+        mode: 'index'
+
+      },
+
+      plugins: {
+
+        title: {
+
+          display: true,
+
+          text: 'Government Market Price History'
+
+        }
+
+      },
+
+      scales: {
+
+        y: {
+
+          beginAtZero: false,
+
+          title: {
+
+            display: true,
+
+            text: 'Price (₹/quintal)'
+
+          }
+
+        }
+
+      }
+
+    }
+
+  });
+
+}
+
+
+$('tb').addEventListener('click', function(event) {
+
+  const button = event.target.closest('.predict-btn');
+
+  if (!button) return;
+
+  predictPrice(
+
+    button.dataset.market,
+
+    button.dataset.variety
+
+  );
+
+});
+
+
+async function predictPrice(market, variety) {
+
+  const state = $('st').value;
+
+  const commodity = $('cm').value;
+
+  if (!state || !commodity || !market) return;
+
+  const label = market + (variety ? ' · ' + variety : '');
+
+  $('pr').innerHTML =
+
+    '<div class="alert alert-info">' +
+
+    'Calculating tomorrow\'s estimated price...' +
+
+    '</div>';
+
+  try {
+
+    const url =
+
+      '/api/market/predict?commodity=' +
+
+      encodeURIComponent(commodity) +
+
+      '&state=' +
+
+      encodeURIComponent(state) +
+
+      '&market=' +
+
+      encodeURIComponent(market) +
+
+      '&variety=' +
+
+      encodeURIComponent(variety || '');
+
+    const result = await API(url);
+
+    if (result.available) {
+
+      const arrow =
+
+        result.direction === 'up'
+
+          ? '▲ Up'
+
+          : result.direction === 'down'
+
+            ? '▼ Down'
+
+            : '▬ Stable';
+
+      $('pr').innerHTML = `
+
+        <div class="alert alert-info">
+
+          <strong>${esc(label)} — Tomorrow's Estimated Price</strong>
+
+          <hr>
+
+          Low: ₹${Number(result.low).toLocaleString('en-IN')}
+
+          <br>
+
+          Expected: <strong>₹${Number(result.mid).toLocaleString('en-IN')}</strong>
+
+          <br>
+
+          High: ₹${Number(result.high).toLocaleString('en-IN')}
+
+          <br>
+
+          Direction: ${arrow}
+
+          <br>
+
+          <small>
+            Based on ${esc(result.n_points)} historical observations.
+            This is an estimate, not a guaranteed market price.
+          </small>
+
+          <br>
+
+          <small>${esc(
+            LANG() === 'te' ? result.note_te : result.note_en
+          )}</small>
+
+        </div>
+
+      `;
+
+    } else {
+
+      $('pr').innerHTML = `
+
+        <div class="alert alert-secondary">
+
+          ${esc(
+            LANG() === 'te'
+              ? result.reason_te || 'చారిత్రక ధరల సమాచారం అందుబాటులో లేదు.'
+              : result.reason_en || 'Insufficient historical government prices for prediction.'
+          )}
+
+        </div>
+
+      `;
+
+    }
+
+    $('pr').scrollIntoView({
+
+      behavior: 'smooth',
+
+      block: 'nearest'
+
+    });
+
+  } catch (error) {
+
+    $('pr').innerHTML =
+
+      '<div class="alert alert-danger">' +
+
+      'Prediction failed: ' + esc(error.message || error) +
+
+      '</div>';
+
+  }
+
+}
+
+
+$('st').addEventListener('change', async function() {
+
+  S.state = this.value;
+
+  S.district = '';
+
+  await loadDistricts();
+
+  $('pr').innerHTML = '';
+
+  $('tb').innerHTML = '';
+
+});
+
+
+$('cm').addEventListener('change', async function() {
+
+  await loadDistricts();
+
+  $('pr').innerHTML = '';
+
+});
+
+
+$('go').addEventListener('click', loadPrices);
+
+
+window.addEventListener('langchange', displayPrices);
+
+
+initializeMarket();
+
+</script>
+
+{% endblock %}

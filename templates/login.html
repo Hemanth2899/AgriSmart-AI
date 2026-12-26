@@ -1,0 +1,112 @@
+{% extends "base.html" %}{% block body %}<div class="container py-5" style="max-width:480px"><div class="card-ai p-4">
+<h3 class="mb-3 text-center" data-i18n="login"></h3>
+<ul class="nav nav-pills nav-fill mb-3">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tab-email"><span class="bi18n" data-en="Email" data-te="ఈమెయిల్"></span></button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-phone" data-i18n="tab_phone"></button></li>
+</ul>
+<div class="tab-content">
+<div class="tab-pane show active" id="tab-email">
+  <div class="btn-group w-100 mb-3" role="group">
+    <button type="button" class="btn btn-sm btn-agri" id="mLogin"><span class="bi18n" data-en="Log in" data-te="లాగిన్"></span></button>
+    <button type="button" class="btn btn-sm btn-outline-agri" id="mSignup"><span class="bi18n" data-en="Sign up" data-te="సైన్ అప్"></span></button>
+  </div>
+  <div id="emsg" class="alert alert-danger py-2 small d-none" role="alert"></div>
+  <div id="esuc" class="alert alert-success py-2 small d-none" role="status"></div>
+  <label class="form-label"><span class="bi18n" data-en="Email address" data-te="ఈమెయిల్ చిరునామా"></span></label>
+  <input id="em" type="email" class="form-control mb-2" autocomplete="email">
+  <label class="form-label"><span class="bi18n" data-en="Password" data-te="పాస్‌వర్డ్"></span></label>
+  <div class="input-group mb-2"><input id="pw" type="password" class="form-control" autocomplete="current-password"><button class="btn btn-outline-secondary" type="button" id="eye1" aria-label="Show or hide password"><i class="bi bi-eye"></i></button></div>
+  <div id="confRow" class="d-none">
+    <label class="form-label"><span class="bi18n" data-en="Confirm password" data-te="పాస్‌వర్డ్ మళ్లీ ఇవ్వండి"></span></label>
+    <div class="input-group mb-2"><input id="pw2" type="password" class="form-control" autocomplete="new-password"><button class="btn btn-outline-secondary" type="button" id="eye2" aria-label="Show or hide password"><i class="bi bi-eye"></i></button></div>
+    <div class="small text-muted mb-2"><span class="bi18n" data-en="At least 8 characters." data-te="కనీసం 8 అక్షరాలు."></span></div>
+  </div>
+  <button class="btn btn-agri w-100 mt-1" id="esub"><span id="esubTxt"></span></button>
+  <div id="resendBox" class="text-center mt-2 d-none"><button class="btn btn-link btn-sm" id="resendBtn"><span class="bi18n" data-en="Resend confirmation email" data-te="ధృవీకరణ ఈమెయిల్ మళ్లీ పంపండి"></span></button></div>
+</div>
+<div class="tab-pane" id="tab-phone">
+  <label class="form-label" data-i18n="phone"></label><div class="input-group mb-2"><span class="input-group-text">+91</span><input id="phone" class="form-control" inputmode="numeric" maxlength="10"></div>
+  <button class="btn btn-agri w-100 mb-3" id="sendBtn" data-i18n="send_otp"></button>
+  <div id="devBox" class="alert-dev d-none mb-3 small"><b data-i18n="dev_note"></b><div class="fs-4 text-center" id="devCode"></div></div>
+  <div id="otpBox" class="d-none"><input id="otp" class="form-control form-control-lg text-center mb-2" inputmode="numeric" maxlength="6" data-i18n-ph="otp"><button class="btn btn-agri w-100" id="verBtn" data-i18n="verify"></button><button class="btn btn-link w-100" id="resend" data-i18n="resend"></button></div>
+</div>
+</div>
+<hr id="ghr"><div id="gbtn" class="d-flex justify-content-center"></div><div id="gnote" class="small text-muted text-center"></div></div></div>{% endblock %}
+{% block scripts %}<script src="https://accounts.google.com/gsi/client" async defer></script><script>
+const T = (en, te) => L() === 'te' ? te : en;
+let MODE = 'login';
+function bi() {
+  document.querySelectorAll('.bi18n').forEach(e => e.textContent = L() === 'te' ? e.dataset.te : e.dataset.en);
+  esubTxt.textContent = MODE === 'login' ? T('Log in', 'లాగిన్') : T('Create account', 'ఖాతా తయారు చేయండి');
+}
+function clearMsg() { emsg.classList.add('d-none'); esuc.classList.add('d-none'); }
+function showErr(m) { emsg.textContent = m; emsg.classList.remove('d-none'); esuc.classList.add('d-none'); }
+function showOk(m) { esuc.textContent = m; esuc.classList.remove('d-none'); emsg.classList.add('d-none'); }
+function setMode(m) {
+  MODE = m; clearMsg(); resendBox.classList.add('d-none');
+  confRow.classList.toggle('d-none', m !== 'signup');
+  mLogin.className = 'btn btn-sm ' + (m === 'login' ? 'btn-agri' : 'btn-outline-agri');
+  mSignup.className = 'btn btn-sm ' + (m === 'signup' ? 'btn-agri' : 'btn-outline-agri');
+  pw.autocomplete = m === 'login' ? 'current-password' : 'new-password'; bi();
+}
+mLogin.onclick = () => setMode('login'); mSignup.onclick = () => setMode('signup');
+function eye(btn, inp) {            // show / hide password
+  btn.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; btn.innerHTML = '<i class="bi bi-eye' + (show ? '-slash' : '') + '"></i>'; };
+}
+eye(eye1, pw); eye(eye2, pw2);
+function go(r) { if (r.language && !localStorage.getItem('lang')) localStorage.setItem('lang', r.language); location = r.profile_complete ? '/dashboard' : '/register'; }
+
+
+esub.onclick = async () => {
+  clearMsg();
+  const email = em.value.trim(), pass = pw.value;
+  if (!email || !pass) return showErr(T('Enter your email and password.', 'మీ ఈమెయిల్, పాస్‌వర్డ్ ఇవ్వండి.'));
+  if (MODE === 'signup') {
+    if (pass.length < 8) return showErr(T('Password must be at least 8 characters.', 'పాస్‌వర్డ్ కనీసం 8 అక్షరాలు ఉండాలి.'));
+    if (pass !== pw2.value) return showErr(T('The two passwords do not match.', 'రెండు పాస్‌వర్డ్‌లు సరిపోలలేదు.'));
+  }
+  esub.disabled = true;
+  try {
+    if (MODE === 'signup') {
+      const r = await API('/api/auth/email/signup', { method: 'POST', body: { email, password: pass }, noRedirect: true });
+      showOk(pick(r, 'message')); resendBox.classList.remove('d-none'); pw.value = ''; pw2.value = '';
+    } else {
+      go(await API('/api/auth/email/login', { method: 'POST', body: { email, password: pass }, noRedirect: true }));
+    }
+  } catch (e) {
+    showErr(e.message);
+    const c = e.data && e.data.error;
+    if (c === 'email_not_confirmed') resendBox.classList.remove('d-none');
+  }
+  esub.disabled = false;
+};
+resendBtn.onclick = async () => {
+  try { const r = await API('/api/auth/email/resend', { method: 'POST', body: { email: em.value.trim() }, noRedirect: true }); showOk(pick(r, 'message')); } catch (e) { showErr(e.message); }
+};
+
+
+// Arriving from the confirmation link: show a message, DO NOT log in, remove tokens from the address bar.
+(function () {
+  const h = location.hash.slice(1); if (!h) return;
+  const p = new URLSearchParams(h);
+  if (p.get('error_description')) showErr(p.get('error_description') + ' - ' + T('Request a new link below.', 'కింద కొత్త లింక్ అడగండి.')), resendBox.classList.remove('d-none');
+  else if (p.get('access_token') || p.get('type') === 'signup' || p.get('type') === 'email') showOk(T('Email confirmed ✔ Now log in with your email and password.', 'ఈమెయిల్ ధృవీకరించబడింది ✔ ఇప్పుడు మీ ఈమెయిల్, పాస్‌వర్డ్‌తో లాగిన్ అవ్వండి.'));
+  history.replaceState(null, '', location.pathname + location.search);
+})();
+
+
+// ---- phone OTP (unchanged) ----
+async function send() { try { const r = await API('/api/auth/send-otp', { method: 'POST', body: { channel: 'sms', target: phone.value }, noRedirect: true }); otpBox.classList.remove('d-none');
+  if (r.dev_mode) { devBox.classList.remove('d-none'); devCode.textContent = r.dev_otp; } else devBox.classList.add('d-none'); toast('✔'); } catch (e) { fail(e); } }
+sendBtn.onclick = resend.onclick = send;
+verBtn.onclick = async () => { try { go(await API('/api/auth/verify-otp', { method: 'POST', body: { channel: 'sms', target: phone.value, code: otp.value }, noRedirect: true })); } catch (e) { fail(e); } };
+window.addEventListener('load', async () => {
+  const c = await API('/api/auth/config', { noRedirect: true });
+  if (!c.google_client_id) { ghr.classList.add('d-none'); return; }
+  const iv = setInterval(() => { if (!window.google) return; clearInterval(iv);
+    google.accounts.id.initialize({ client_id: c.google_client_id, callback: async x => { try { go(await API('/api/auth/google', { method: 'POST', body: { credential: x.credential }, noRedirect: true })); } catch (e) { fail(e); } } });
+    google.accounts.id.renderButton(gbtn, { theme: 'outline', size: 'large', width: 300 }); }, 200);
+});
+window.addEventListener('langchange', bi);
+document.addEventListener('DOMContentLoaded', () => { setMode('login'); });
+</script>{% endblock %}

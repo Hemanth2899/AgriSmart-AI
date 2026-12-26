@@ -1,0 +1,18 @@
+{% extends "app_base.html" %}{% block content %}<div class="card-ai p-4 mb-3"><h4 data-i18n="disease"></h4>
+<div id="nomodel" class="alert alert-warning d-none">The disease model is not installed on this server yet. Train it with <code>ml/train.py</code> (see README). Until then photos are rejected honestly instead of guessed.</div>
+<div class="dropzone mb-3" id="dz"><i class="bi bi-camera fs-1 text-success"></i><div data-i18n="take_photo"></div><input type="file" id="img" accept="image/*" capture="environment" hidden></div><img id="pv" class="img-fluid rounded-4 mb-3 d-none" style="max-height:260px">
+<div class="row g-2 mb-3"><div class="col-md-6"><select id="crop" class="form-select"><option value="">— <span>crop</span> —</option>{% for k,en,te in [('paddy','Paddy','వరి'),('cotton','Cotton','పత్తి'),('chilli','Chilli','మిరప'),('groundnut','Groundnut','వేరుశనగ'),('maize','Maize','మొక్కజొన్న'),('tomato','Tomato','టమాటా'),('turmeric','Turmeric','పసుపు')] %}<option value="{{k}}">{{en}} / {{te}}</option>{% endfor %}</select></div>
+<div class="col-md-6"><button class="btn btn-agri w-100" id="go" data-i18n="analyze"></button></div></div><div id="res"></div></div>
+<div class="card-ai p-4"><h5 data-i18n="reports"></h5><div id="hist" class="row g-2"></div></div>{% endblock %}
+{% block scripts %}<script>bindDrop(dz,img,pv);let R=null;
+API('/api/disease/status').then(s=>{if(!s.model_ready)nomodel.classList.remove('d-none')});
+function show(){if(!R)return;const r=R;if(r.status==='unknown'){res.innerHTML=`<div class="alert alert-secondary">${esc(pick(r,'message'))}</div>`;return}
+ const col=r.status==='likely'?'success':'warning';res.innerHTML=`<div class="border rounded-4 p-3"><h5>${esc(pick(r,'disease'))} <span class="badge text-bg-${col}">${t('confidence')}: ${Math.round(r.confidence*100)}%</span></h5>
+ <div class="alert alert-${col}">${esc(pick(r,'certainty'))}</div>${r.warning==='crop_mismatch'?'<div class="alert alert-warning">Selected crop differs from what the photo looks like.</div>':''}
+ <p><b>${t('symptoms')}:</b> ${esc(pick(r,'symptoms'))}</p><p><b>${t('treatment')}:</b> ${esc(pick(r,'treatment'))}</p><p><b>${t('prevention')}:</b> ${esc(pick(r,'prevention'))}</p>
+ <p class="small text-muted">${esc(pick(r,'severity_note'))}</p>${r.expert_advised?`<div class="alert alert-info mb-0">${t('expert')}</div>`:''}
+ <button class="btn btn-sm btn-outline-agri mt-2" onclick="speak(document.querySelector('#res').innerText)"><i class="bi bi-volume-up"></i> ${t('listen')}</button></div>`}
+go.onclick=async()=>{if(!img.files[0])return toast(t('take_photo'),'warning');const fd=new FormData();fd.append('image',img.files[0]);if(crop.value)fd.append('crop',crop.value);go.disabled=true;res.textContent=t('loading');
+ try{R=await API('/api/disease/predict',{method:'POST',body:fd});show();hist_()}catch(e){res.innerHTML=`<div class="alert alert-danger">${esc(e.message)}</div>`}go.disabled=false};
+async function hist_(){const h=await API('/api/disease/history');hist.innerHTML=h.map(x=>`<div class="col-6 col-md-3 small"><img src="${x.image}" class="img-fluid rounded-3"><div>${x.date} · ${esc(x.crop||'?')}/${esc(x.disease||'?')} (${x.status})</div></div>`).join('')}
+window.addEventListener('langchange',show);hist_()</script>{% endblock %}

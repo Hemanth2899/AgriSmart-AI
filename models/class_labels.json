@@ -1,0 +1,19 @@
+[
+ "maize__healthy",
+ "maize__rust",
+ "maize__turcicum_leaf_blight",
+ "paddy__bacterial_leaf_blight",
+ "paddy__bacterial_leaf_streak",
+ "paddy__bacterial_panicle_blight",
+ "paddy__blast",
+ "paddy__brown_spot",
+ "paddy__dead_heart",
+ "paddy__downy_mildew",
+ "paddy__healthy",
+ "paddy__hispa",
+ "paddy__tungro",
+ "tomato__early_blight",
+ "tomato__healthy",
+ "tomato__late_blight",
+ "tomato__leaf_mold"
+]

@@ -1,0 +1,312 @@
+{% extends "app_base.html" %}{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css">
+<style>
+  #fieldMap { height: 460px; width: 100%; border: 1px solid #cbd5d1; border-radius: 12px; background: #eef2ef; position: relative; z-index: 1; }
+  .map-card:hover { transform: none !important; }   /* a moving ancestor makes map clicks drift */
+  .area-box { background: #fff; border: 1px solid #dce5df; border-radius: 10px; padding: 10px; height: 100%; }
+  .area-number { color: #168447; font-size: 1.35rem; font-weight: 700; }
+  .map-status { font-size: .85rem; min-height: 20px; }
+  .village-label { background: rgba(0,0,0,.6); border: 0; color: #fff; box-shadow: none; font-size: 11px; padding: 1px 5px; border-radius: 4px; }
+  .village-label:before { display: none; }
+</style>
+
+<div class="card-ai map-card p-4 mb-3">
+  <h4 data-i18n="fields"></h4>
+
+  <div class="border rounded-3 p-3 mb-3 bg-light">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div class="input-group input-group-sm" style="max-width:360px">
+        <input id="searchInput" type="text" class="form-control" data-ph-en="Search village, mandal, district" data-ph-te="గ్రామం, మండలం, జిల్లా వెతకండి">
+        <button type="button" id="searchBtn" class="btn btn-outline-success"><span class="bi18n" data-en="Search" data-te="వెతుకు"></span></button>
+        <button type="button" id="locateBtn" class="btn btn-outline-success" title="GPS"><i class="bi bi-geo-alt"></i></button>
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="btn-group btn-group-sm">
+          <button type="button" class="btn btn-outline-success" data-layer="default"><span class="bi18n" data-en="Default" data-te="డిఫాల్ట్"></span></button>
+          <button type="button" class="btn btn-success" data-layer="satellite"><span class="bi18n" data-en="Satellite" data-te="ఉపగ్రహం"></span></button>
+          <button type="button" class="btn btn-outline-success" data-layer="terrain"><span class="bi18n" data-en="Terrain" data-te="భూభాగం"></span></button>
+        </div>
+        <label class="form-check small mb-0"><input id="labelsToggle" class="form-check-input" type="checkbox" checked> <span class="bi18n" data-en="Place names" data-te="ప్రదేశాల పేర్లు"></span></label>
+        <label class="form-check small mb-0"><input id="villagesToggle" class="form-check-input" type="checkbox" checked> <span class="bi18n" data-en="Villages" data-te="గ్రామాలు"></span></label>
+      </div>
+    </div>
+
+    <div id="fieldMap"></div>
+
+    <div class="small text-muted mt-2">
+      <b class="bi18n" data-en="Rectangle:" data-te="దీర్ఘచతురస్రం:"></b>
+      <span class="bi18n" data-en="click the square icon (top-right of the map), then press and drag across your field." data-te="మ్యాప్ పైన కుడివైపు చతురస్రం గుర్తు నొక్కి, మీ పొలం మీద లాగండి."></span><br>
+      <b class="bi18n" data-en="Any shape (pentagon etc.):" data-te="ఏ ఆకారమైనా (పంచభుజి మొ.):"></b>
+      <span class="bi18n" data-en="click the pentagon icon, click each corner of your field, then press the Finish button that appears beside the toolbar (or click the first point again)." data-te="పంచభుజి గుర్తు నొక్కి, పొలం ప్రతి మూలను నొక్కి, టూల్‌బార్ పక్కన వచ్చే 'Finish' నొక్కండి (లేదా మొదటి చుక్కను మళ్లీ నొక్కండి)."></span>
+    </div>
+    <div id="mapStatus" class="map-status text-success mt-1"></div>
+    <div id="villageStatus" class="small text-muted"></div>
+
+    <div class="mt-3 p-3 bg-white border rounded">
+      <h6 class="text-success mb-3"><span class="bi18n" data-en="Automatic land area" data-te="స్వయంచాలక భూ విస్తీర్ణం"></span></h6>
+      <div class="row text-center g-2">
+        <div class="col-4"><div class="area-box"><small class="text-muted bi18n" data-en="Acres" data-te="ఎకరాలు"></small><div id="acreValue" class="area-number">0.00</div></div></div>
+        <div class="col-4"><div class="area-box"><small class="text-muted bi18n" data-en="Hectares" data-te="హెక్టార్లు"></small><div id="hectareValue" class="area-number">0.00</div></div></div>
+        <div class="col-4"><div class="area-box"><small class="text-muted bi18n" data-en="Guntha" data-te="గుంటలు"></small><div id="gunthaValue" class="area-number">0.00</div></div></div>
+      </div>
+      <small class="text-muted d-block mt-2 bi18n" data-en="Area is measured from the outline you draw (approximate, from satellite imagery). The yellow dashed line is only the searched place's border for reference." data-te="మీరు గీసిన అంచు ఆధారంగా విస్తీర్ణం లెక్కిస్తాం (ఉపగ్రహ చిత్రం ఆధారంగా సుమారు). పసుపు చుక్కల గీత కేవలం వెతికిన ప్రదేశపు సరిహద్దు."></small>
+    </div>
+  </div>
+
+  <form id="ff" class="row g-2 mb-3">
+    <div class="col-md-4"><input name="name" class="form-control" data-i18n-ph="field" required></div>
+    <div class="col-6 col-md-2"><input id="areaInput" name="area" type="number" step="0.01" min="0.01" class="form-control" data-i18n-ph="farm_area" required></div>
+    <div class="col-6 col-md-2"><select id="unitSelect" name="area_unit" class="form-select"><option value="acre">Acre / ఎకరం</option><option value="hectare">Hectare</option><option value="guntha">Guntha / గుంట</option></select></div>
+    <div class="col-6 col-md-2"><select name="soil_type" class="form-select"><option value="" data-i18n="unknown"></option><option value="black" data-i18n="black"></option><option value="red" data-i18n="red"></option><option value="sandy" data-i18n="sandy"></option><option value="loamy" data-i18n="loamy"></option><option value="clay" data-i18n="clay"></option></select></div>
+    <div class="col-6 col-md-2"><select name="irrigation_method" class="form-select"><option value="">—</option><option value="flood">Flood / పారుదల</option><option value="drip">Drip / డ్రిప్</option><option value="sprinkler">Sprinkler / స్ప్రింక్లర్</option><option value="furrow">Furrow / కాలువలు</option><option value="rainfed">Rainfed / వర్షాధారం</option></select></div>
+    <div class="col-12">
+      <button type="submit" class="btn btn-agri" data-i18n="add"></button>
+      <button type="button" id="clearBtn" class="btn btn-outline-secondary"><span class="bi18n" data-en="Clear drawing" data-te="గీసినది తొలగించు"></span></button>
+    </div>
+  </form>
+  <div id="list"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const T = (en, te) => LANG() === 'te' ? te : en;
+  function bi() {
+    document.querySelectorAll('.bi18n').forEach(e => e.textContent = LANG() === 'te' ? e.dataset.te : e.dataset.en);
+    document.querySelectorAll('[data-ph-en]').forEach(e => e.placeholder = LANG() === 'te' ? e.dataset.phTe : e.dataset.phEn);
+  }
+  bi();
+
+  // ---- safety checks with a clear message instead of a silent failure ----
+  if (typeof L === 'function' || !L.map || !L.Control || !L.Control.Draw) {
+    $('fieldMap').innerHTML = '<div class="p-3 text-danger">Map library problem: ' +
+      (typeof L === 'function' ? 'the app still has a function named L(). Rename it to LANG() in i18n.js, app.js and the templates (Find and Replace).' : 'Leaflet or Leaflet Draw did not load - check your internet connection and press Ctrl+F5.') + '</div>';
+    return;
+  }
+
+  // Leaflet.draw 1.0.4 has a bug in readableArea() ("type is not defined") that stops drawing on Leaflet 1.9. Replace it
+  // (this also gives a live acres / hectares figure while you draw).
+  L.GeometryUtil.readableArea = area => (area / 4046.8564224).toFixed(2) + ' acres · ' + (area / 10000).toFixed(2) + ' ha';
+
+  // ---------- map + base layers (Google-Maps-like switcher) ----------
+  const tiles = {
+    default: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }),
+    satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery &copy; Esri' }),
+    terrain: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, attribution: '&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap' })
+  };
+  const labels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Labels &copy; Esri', zIndex: 5 });
+
+  const map = L.map('fieldMap', { center: [16.3, 79.4], zoom: 7, layers: [tiles.satellite] });
+  labels.addTo(map);
+  let current = 'satellite';
+
+  function setLayer(type) {
+    map.removeLayer(tiles[current]);
+    current = type;
+    tiles[type].addTo(map);
+    const showLabels = type === 'satellite' && $('labelsToggle').checked;
+    $('labelsToggle').disabled = type !== 'satellite';
+    if (showLabels) labels.addTo(map); else map.removeLayer(labels);
+    document.querySelectorAll('[data-layer]').forEach(b => {
+      const on = b.dataset.layer === type;
+      b.classList.toggle('btn-success', on); b.classList.toggle('btn-outline-success', !on);
+    });
+  }
+  document.querySelectorAll('[data-layer]').forEach(b => b.addEventListener('click', () => setLayer(b.dataset.layer)));
+  $('labelsToggle').addEventListener('change', () => {
+    if (current !== 'satellite') return;
+    if ($('labelsToggle').checked) labels.addTo(map); else map.removeLayer(labels);
+  });
+
+  // ---------- drawing tools ----------
+  let drawing = false;
+  const drawn = new L.FeatureGroup().addTo(map);
+  map.addControl(new L.Control.Draw({
+    position: 'topright',
+    draw: {
+      polygon: { allowIntersection: false, showArea: true, shapeOptions: { color: '#00e676', weight: 3, fillColor: '#00e676', fillOpacity: 0.2 } },
+      rectangle: { showArea: true, shapeOptions: { color: '#ffa000', weight: 3, fillColor: '#ffa000', fillOpacity: 0.2 } },
+      polyline: false, circle: false, marker: false, circlemarker: false
+    },
+    edit: { featureGroup: drawn }
+  }));
+
+  // ---------- area (spherical polygon formula, same as Leaflet.draw) ----------
+  const SQM = { acre: 4046.8564224, hectare: 10000, guntha: 101.17141056 };
+  let areaM2 = 0;
+  function ringOf(layer) { let ll = layer.getLatLngs(); while (Array.isArray(ll[0])) ll = ll[0]; return ll; }
+  function geodesicArea(ll) {
+    const n = ll.length; if (n < 3) return 0;
+    const d2r = Math.PI / 180, R = 6378137; let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const p1 = ll[i], p2 = ll[(i + 1) % n];
+      sum += (p2.lng - p1.lng) * d2r * (2 + Math.sin(p1.lat * d2r) + Math.sin(p2.lat * d2r));
+    }
+    return Math.abs(sum * R * R / 2);
+  }
+  function showArea() {
+    $('acreValue').textContent = (areaM2 / SQM.acre).toFixed(2);
+    $('hectareValue').textContent = (areaM2 / SQM.hectare).toFixed(2);
+    $('gunthaValue').textContent = (areaM2 / SQM.guntha).toFixed(2);
+    if (areaM2 > 0) $('areaInput').value = (areaM2 / SQM[$('unitSelect').value]).toFixed(2);
+  }
+  function recalc() { areaM2 = 0; drawn.eachLayer(l => { areaM2 += geodesicArea(ringOf(l)); }); showArea(); }
+  $('unitSelect').addEventListener('change', showArea);
+  const status = (en, te, cls) => { const s = $('mapStatus'); s.textContent = T(en, te); s.className = 'map-status mt-1 ' + (cls || 'text-success'); };
+
+  map.on(L.Draw.Event.DRAWSTOP, () => { drawing = false; });
+  map.on(L.Draw.Event.DRAWSTART, () => { drawing = true; status('Drawing… click the map to place corners.', 'గీస్తున్నారు… మూలలను మ్యాప్‌పై నొక్కండి.', 'text-primary'); });
+  map.on(L.Draw.Event.CREATED, e => { drawn.clearLayers(); drawn.addLayer(e.layer); recalc(); status('Boundary drawn - area calculated. You can edit it with the pencil icon.', 'సరిహద్దు గీశారు - విస్తీర్ణం లెక్కించాం. పెన్సిల్ గుర్తుతో మార్చవచ్చు.'); });
+  map.on(L.Draw.Event.EDITED, () => { recalc(); status('Boundary updated.', 'సరిహద్దు మార్చాం.'); });
+  map.on(L.Draw.Event.DELETED, () => { recalc(); status('Boundary removed.', 'సరిహద్దు తొలగించాం.'); });
+  $('clearBtn').addEventListener('click', () => { drawn.clearLayers(); recalc(); $('areaInput').value = ''; status('', ''); });
+
+  // ---------- search (Nominatim gives the place outline; Photon is the fallback) ----------
+  let marker = null, outline = null;
+  async function geocode(q) {
+    try {
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&polygon_geojson=1&limit=1&countrycodes=in&accept-language=en&q=' + encodeURIComponent(q));
+      if (r.ok) { const a = await r.json(); if (a.length) return { lat: +a[0].lat, lon: +a[0].lon, name: a[0].display_name, geojson: a[0].geojson }; }
+    } catch (e) { console.warn('Nominatim failed', e); }
+    try {
+      const r = await fetch('https://photon.komoot.io/api/?limit=1&lang=en&q=' + encodeURIComponent(q + ', India'));
+      if (r.ok) { const j = await r.json(), f = j.features && j.features[0];
+        if (f) return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], name: [f.properties.name, f.properties.district, f.properties.state].filter(Boolean).join(', ') }; }
+    } catch (e) { console.warn('Photon failed', e); }
+    return null;
+  }
+  async function goTo(q) {
+    const hit = await geocode(q);
+    if (!hit) return false;
+    if (outline) { map.removeLayer(outline); outline = null; }
+    if (marker) { map.removeLayer(marker); marker = null; }
+    if (hit.geojson && /Polygon/.test(hit.geojson.type)) {
+      outline = L.geoJSON(hit.geojson, { interactive: false, style: { color: '#ffeb3b', weight: 3, fill: false, dashArray: '6 4' } }).addTo(map);
+      map.fitBounds(outline.getBounds(), { maxZoom: 15 });
+    } else map.setView([hit.lat, hit.lon], 16);
+    const pop = document.createElement('div'); pop.textContent = hit.name || q;
+    marker = L.marker([hit.lat, hit.lon]).addTo(map).bindPopup(pop);
+    return true;
+  }
+  async function doSearch() {
+    const q = $('searchInput').value.trim(); if (!q) return;
+    $('searchBtn').disabled = true;
+    const ok = await goTo(q);
+    $('searchBtn').disabled = false;
+    if (!ok) status('Place not found. Try village + district, e.g. "Rajupalem, Kadapa".', 'ప్రదేశం దొరకలేదు. గ్రామం + జిల్లా ఇవ్వండి, ఉదా. "Rajupalem, Kadapa".', 'text-danger');
+    else status('', '');
+  }
+  $('searchBtn').addEventListener('click', doSearch);
+  $('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
+
+  // GPS: stand in your field and tap the pin button
+  $('locateBtn').addEventListener('click', () => map.locate({ setView: true, maxZoom: 18 }));
+  map.on('locationerror', () => status('Could not get your location (allow location access in the browser).', 'మీ స్థానం దొరకలేదు (బ్రౌజర్‌లో లొకేషన్ అనుమతించండి).', 'text-danger'));
+
+  // centre the map on the farmer's own village / district from the profile
+  (async () => {
+    try {
+      const p = await API('/api/profile');
+      const tries = [[p.village, p.mandal, p.district, p.state], [p.mandal, p.district, p.state], [p.district, p.state]]
+        .map(a => a.filter(Boolean).join(', ')).filter((s, i, arr) => s && arr.indexOf(s) === i);
+      for (const q of tries) { if (await goTo(q)) { $('searchInput').value = q; break; } await new Promise(r => setTimeout(r, 1100)); }
+    } catch (e) { console.warn('profile centring skipped', e); }
+  })();
+
+
+  // ---------- villages (OpenStreetMap places, loaded for the area you are looking at) ----------
+  const villageLayer = L.layerGroup().addTo(map);
+  let VILLAGES = [], villageTimer = null, villageReq = 0;
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  const vstatus = (en, te, cls) => { const e = $('villageStatus'); e.textContent = en ? T(en, te) : ''; e.className = 'small ' + (cls || 'text-muted'); };
+  const vname = tg => LANG() === 'te' ? (tg['name:te'] || tg.name || tg['name:en']) : (tg['name:en'] || tg.name || tg['name:te']);
+  async function overpass(q) {
+    for (const url of OVERPASS) {
+      try { const r = await fetch(url + '?data=' + encodeURIComponent(q)); if (r.ok) return await r.json(); } catch (e) { console.warn('Overpass failed', url, e); }
+    }
+    return null;
+  }
+  function drawVillages() {
+    villageLayer.clearLayers();
+    if (!$('villagesToggle').checked) return;
+    const labelsOn = map.getZoom() >= 14;
+    VILLAGES.forEach(el => {
+      const tg = el.tags || {}, name = vname(tg); if (!name) return;
+      const m = L.circleMarker([el.lat, el.lon], { radius: 5, color: '#fff', weight: 2, fillColor: '#e53935', fillOpacity: 1 });
+      m.bindTooltip(name, { permanent: labelsOn, direction: 'right', offset: [6, 0], className: 'village-label' });
+      m.on('click', () => {
+        if (drawing) return;                       // never interfere while drawing a field
+        const box = document.createElement('div');
+        const b = document.createElement('b'); b.textContent = name; box.appendChild(b);
+        const other = LANG() === 'te' ? (tg['name:en'] || tg.name) : (tg['name:te']);
+        if (other && other !== name) { const o = document.createElement('div'); o.textContent = other; box.appendChild(o); }
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn btn-sm btn-agri mt-2';
+        btn.textContent = T('Set as my village', 'నా గ్రామంగా సెట్ చేయి');
+        btn.addEventListener('click', async () => {
+          try { await API('/api/profile/village', { method: 'PUT', body: { village: tg['name:en'] || tg.name || name } }); toast(T('Village saved to your profile', 'గ్రామం ప్రొఫైల్‌లో సేవ్ అయింది')); map.closePopup(); } catch (e) { fail(e); }
+        });
+        box.appendChild(btn);
+        L.popup().setLatLng([el.lat, el.lon]).setContent(box).openOn(map);
+      });
+      villageLayer.addLayer(m);
+    });
+  }
+  async function loadVillages() {
+    if (!$('villagesToggle').checked) { villageLayer.clearLayers(); vstatus(''); return; }
+    if (map.getZoom() < 12) { villageLayer.clearLayers(); vstatus('Zoom in to see villages.', 'గ్రామాలు చూడటానికి జూమ్ చేయండి.'); return; }
+    const b = map.getBounds(), id = ++villageReq;
+    vstatus('Loading villages…', 'గ్రామాలు లోడ్ అవుతున్నాయి…');
+    const q = '[out:json][timeout:25];node["place"~"^(village|hamlet|town)$"](' + [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].join(',') + ');out body 250;';
+    const data = await overpass(q);
+    if (id !== villageReq) return;                 // a newer request replaced this one
+    if (!data) { vstatus('Village data could not load (network).', 'గ్రామాల సమాచారం లోడ్ కాలేదు (నెట్‌వర్క్).', 'text-danger'); return; }
+    VILLAGES = (data.elements || []).filter(e => e.lat && e.lon);
+    drawVillages();
+    vstatus(VILLAGES.length ? VILLAGES.length + ' villages in view. Click a dot to select it.' : 'No villages mapped in this view.',
+            VILLAGES.length ? VILLAGES.length + ' గ్రామాలు కనిపిస్తున్నాయి. ఒక చుక్కను నొక్కి ఎంచుకోండి.' : 'ఈ ప్రాంతంలో గ్రామాలు మ్యాప్‌లో లేవు.');
+  }
+  map.on('moveend', () => { clearTimeout(villageTimer); villageTimer = setTimeout(loadVillages, 700); });
+  $('villagesToggle').addEventListener('change', loadVillages);
+
+  // ---------- fields list / save / delete (existing Flask API) ----------
+  let FIELDS = [];
+  function renderFields() {
+    const list = $('list'); list.replaceChildren();
+    if (!FIELDS.length) { list.textContent = '—'; return; }
+    FIELDS.forEach(f => {
+      const row = document.createElement('div'); row.className = 'd-flex justify-content-between align-items-center border-bottom py-2 gap-2';
+      const span = document.createElement('span'); const b = document.createElement('b'); b.textContent = f.name;
+      span.append(b, document.createTextNode(` · ${f.area} ${f.area_unit || ''}${f.soil_type ? ' · ' + t(f.soil_type) : ''}${f.irrigation_method ? ' · ' + f.irrigation_method : ''}`));
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'btn btn-sm btn-outline-danger'; del.innerHTML = '<i class="bi bi-trash"></i>';
+      del.addEventListener('click', () => removeField(f.id));
+      row.append(span, del); list.appendChild(row);
+    });
+  }
+  async function loadFields() { try { FIELDS = await API('/api/fields'); renderFields(); } catch (e) { console.error(e); $('list').textContent = T('Could not load fields.', 'పొలాలు లోడ్ కాలేదు.'); } }
+  async function removeField(id) {
+    if (!confirm(T('Delete this field?', 'ఈ పొలాన్ని తొలగించాలా?'))) return;
+    try { await API('/api/fields/' + encodeURIComponent(id), { method: 'DELETE' }); loadFields(); } catch (e) { fail(e); }
+  }
+  $('ff').addEventListener('submit', async e => {
+    e.preventDefault();
+    const form = e.currentTarget; if (!form.reportValidity()) return;
+    try {
+      await API('/api/fields', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
+      toast(T('Field added', 'పొలం జోడించబడింది'));
+      form.reset(); drawn.clearLayers(); areaM2 = 0; showArea(); status('', ''); loadFields();
+    } catch (err) { fail(err); }
+  });
+
+  window.addEventListener('langchange', () => { bi(); renderFields(); drawVillages(); });
+  setTimeout(() => map.invalidateSize(true), 300);
+  window.addEventListener('resize', () => map.invalidateSize());
+  loadFields();
+})();
+</script>
+{% endblock %}

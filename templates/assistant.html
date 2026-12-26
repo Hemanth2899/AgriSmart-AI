@@ -1,0 +1,226 @@
+{% extends "app_base.html" %}
+{% block content %}
+<div class="card-ai p-4">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h4 class="mb-0" data-i18n="assistant">AI Assistant</h4>
+    <div class="d-flex align-items-center gap-2">
+      <label class="small text-muted mb-0" for="voiceLang">Voice:</label>
+      <select id="voiceLang" class="form-select form-select-sm" style="width: auto;">
+        <option value="te-IN">తెలుగు (Telugu)</option>
+        <option value="en-IN">English (India)</option>
+      </select>
+    </div>
+  </div>
+
+
+  <div class="chat-box mb-2" id="box"></div>
+
+
+  <div class="small text-muted mb-2">
+    నా వరి పంటకు ఏ ఎరువు వేయాలి? · రేపు వర్షం పడుతుందా? · Which crop is best for my field?
+  </div>
+
+
+  <div id="micStatus" class="small text-danger mb-1" style="display:none;"></div>
+
+
+  <div class="input-group">
+    <button class="btn btn-outline-agri" id="mic" type="button" title="Speak in Telugu or English">
+      <i class="bi bi-mic" id="micIcon"></i>
+    </button>
+    <label class="btn btn-outline-agri mb-0" title="Upload crop photo">
+      <i class="bi bi-image"></i>
+      <input type="file" id="img" accept="image/*" hidden>
+    </label>
+    <input id="q" class="form-control" data-i18n-ph="type_question" placeholder="Type or speak in English or తెలుగు...">
+    <button class="btn btn-agri" id="sd" type="button" data-i18n="send">Send</button>
+  </div>
+</div>
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+const box = document.getElementById('box');
+const q = document.getElementById('q');
+const sd = document.getElementById('sd');
+const mic = document.getElementById('mic');
+const micIcon = document.getElementById('micIcon');
+const micStatus = document.getElementById('micStatus');
+const img = document.getElementById('img');
+const voiceLang = document.getElementById('voiceLang');
+
+
+if (typeof L === 'function') {
+  voiceLang.value = (L() === 'te') ? 'te-IN' : 'en-IN';
+}
+
+
+function isTeluguText(text) {
+  return /[\u0C00-\u0C7F]/.test(text);
+}
+
+
+function speakSmart(text) {
+  if (!('speechSynthesis' in window)) {
+    alert('Text-to-speech is not supported in this browser. Please use Google Chrome or Edge.');
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  const isTe = isTeluguText(text);
+  utter.lang = isTe ? 'te-IN' : 'en-IN';
+  utter.rate = 0.95;
+
+
+  const voices = window.speechSynthesis.getVoices();
+  const match = voices.find(v => v.lang.toLowerCase().startsWith(isTe ? 'te' : 'en-in'))
+             || voices.find(v => v.lang.toLowerCase().startsWith(isTe ? 'te' : 'en'));
+  if (match) utter.voice = match;
+
+
+  window.speechSynthesis.speak(utter);
+}
+
+
+if ('speechSynthesis' in window) {
+  window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+}
+
+
+function add(r, c, autoSpeak = false) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + r;
+  d.textContent = c;
+  if (r === 'assistant') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-link btn-sm d-block p-0 mt-1';
+    b.title = 'Listen';
+    b.innerHTML = '<i class="bi bi-volume-up"></i> Listen';
+    b.onclick = () => speakSmart(c);
+    d.appendChild(b);
+    if (autoSpeak) speakSmart(c);
+  }
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+
+API('/api/chat/history').then(h => h.forEach(m => add(m.role, m.content, false)));
+
+
+let recognition = null;
+let isRecording = false;
+let usedVoiceInput = false;
+
+
+mic.onclick = () => {
+  micStatus.style.display = 'none';
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+
+  if (!SpeechRecognition) {
+    micStatus.textContent = 'Voice input requires Google Chrome or Microsoft Edge (open http://localhost:5000/assistant).';
+    micStatus.style.display = 'block';
+    return;
+  }
+
+
+  if (isRecording && recognition) {
+    recognition.stop();
+    return;
+  }
+
+
+  recognition = new SpeechRecognition();
+  recognition.lang = voiceLang.value;
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+
+  recognition.onstart = () => {
+    isRecording = true;
+    mic.classList.remove('btn-outline-agri');
+    mic.classList.add('btn-danger');
+    micIcon.className = 'bi bi-mic-fill';
+    q.placeholder = voiceLang.value === 'te-IN' ? 'వింటున్నాను... మాట్లాడండి' : 'Listening... Speak now';
+  };
+
+
+  recognition.onresult = (event) => {
+    const transcript = event.results[0][0].transcript;
+    q.value = transcript;
+    usedVoiceInput = true;
+    send();
+  };
+
+
+  recognition.onerror = (event) => {
+    let msg = 'Microphone error: ' + event.error;
+    if (event.error === 'not-allowed') {
+      msg = 'Microphone blocked. Open http://localhost:5000/assistant in Google Chrome and click Allow.';
+    } else if (event.error === 'no-speech') {
+      msg = 'No speech detected. Please speak closer to the mic and try again.';
+    } else if (event.error === 'network') {
+      msg = 'Speech service requires an active internet connection in Google Chrome.';
+    }
+    micStatus.textContent = msg;
+    micStatus.style.display = 'block';
+  };
+
+
+  recognition.onend = () => {
+    isRecording = false;
+    mic.classList.remove('btn-danger');
+    mic.classList.add('btn-outline-agri');
+    micIcon.className = 'bi bi-mic';
+    q.placeholder = 'Type or speak in English or తెలుగు...';
+  };
+
+
+  try {
+    recognition.start();
+  } catch (err) {
+    micStatus.textContent = 'Could not start microphone: ' + err.message;
+    micStatus.style.display = 'block';
+  }
+};
+
+
+async function send() {
+  const m = q.value.trim();
+  if (!m) return;
+  const shouldSpeakReply = usedVoiceInput;
+  usedVoiceInput = false;
+
+
+  add('user', m, false);
+  q.value = '';
+
+
+  const fd = new FormData();
+  fd.append('message', m);
+  fd.append('lang', isTeluguText(m) ? 'te' : (typeof L === 'function' ? L() : 'en'));
+  if (img.files[0]) fd.append('image', img.files[0]);
+  img.value = '';
+
+
+  try {
+    const r = await API('/api/chat', { method: 'POST', body: fd });
+    add('assistant', r.answer, shouldSpeakReply);
+  } catch (e) {
+    add('assistant', e.message, false);
+  }
+}
+
+
+sd.onclick = () => { usedVoiceInput = false; send(); };
+q.onkeydown = e => {
+  if (e.key === 'Enter') {
+    usedVoiceInput = false;
+    send();
+  }
+};
+</script>
+{% endblock %}

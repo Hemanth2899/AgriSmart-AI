@@ -1,0 +1,92 @@
+{% extends "app_base.html" %}{% block content %}
+<div class="card-ai p-4 mb-3">
+  <h4 data-i18n="irrigation"></h4>
+  <p class="small text-muted"><span class="bi18n" data-en="Enter how many days ago you planted (or pick the planting date) and get a stage-by-stage irrigation plan." data-te="నాటి ఎన్ని రోజులైందో ఇవ్వండి (లేదా నాటిన తేదీ ఎంచుకోండి) - దశలవారీగా నీటి తడుల ప్రణాళిక వస్తుంది."></span></p>
+  <div class="row g-2">
+    <div class="col-12"><label class="small"><span class="bi18n" data-en="Saved crop (optional)" data-te="సేవ్ చేసిన పంట (ఐచ్ఛికం)"></span></label><select id="sc" class="form-select"></select></div>
+    <div class="col-md-4"><label class="small" data-i18n="crop"></label><select id="ck" class="form-select"></select></div>
+    <div class="col-6 col-md-4"><label class="small"><span class="bi18n" data-en="Days since planting" data-te="నాటి ఎన్ని రోజులు"></span></label><input id="dy" type="number" min="0" max="460" class="form-control" placeholder="e.g. 30"></div>
+    <div class="col-6 col-md-4"><label class="small"><span class="bi18n" data-en="or planting date" data-te="లేదా నాటిన తేదీ"></span></label><input id="pd" type="date" class="form-control"></div>
+    <div class="col-6 col-md-4"><label class="small" data-i18n="duration"></label><input id="du" type="number" min="30" max="400" class="form-control" placeholder="typical"></div>
+    <div class="col-6 col-md-4"><label class="small" data-i18n="soil_type"></label><select id="so" class="form-select"><option value="" data-i18n="unknown"></option><option value="black" data-i18n="black"></option><option value="red" data-i18n="red"></option><option value="sandy" data-i18n="sandy"></option><option value="loamy" data-i18n="loamy"></option><option value="clay" data-i18n="clay"></option></select></div>
+    <div class="col-6 col-md-4"><label class="small"><span class="bi18n" data-en="Irrigation method" data-te="నీటి పద్ధతి"></span></label><select id="me" class="form-select"><option value="">—</option><option value="flood">Flood / పారుదల</option><option value="drip">Drip / డ్రిప్</option><option value="sprinkler">Sprinkler / స్ప్రింక్లర్</option><option value="furrow">Furrow / కాలువలు</option><option value="rainfed">Rainfed / వర్షాధారం</option></select></div>
+    <div class="col-12 col-md-8"><label class="small" data-i18n="soil_moisture"></label><input id="sm" type="number" min="0" max="100" class="form-control"></div>
+    <div class="col-12 col-md-4 d-flex align-items-end"><button class="btn btn-agri w-100" id="go"><span class="bi18n" data-en="Prepare plan" data-te="ప్రణాళిక తయారు చేయి"></span></button></div>
+  </div>
+  <div class="small text-muted mt-2"><span class="bi18n" data-en="No sensor = no measurement: advice is rule-based from crop stage, soil, method and rain forecast." data-te="సెన్సార్ లేకపోతే కొలత ఉండదు: సలహా పంట దశ, నేల, పద్ధతి, వర్షం అంచనా ఆధారంగా నియమాలతో ఇచ్చినది."></span></div>
+</div>
+<div id="plan"></div>
+<div class="card-ai p-4 mt-3"><h5 data-i18n="log_irrigation"></h5>
+  <form id="lf" class="row g-2 mb-2"><div class="col-md-3"><input type="date" name="date" class="form-control" required></div>
+  <div class="col-md-3"><select name="method" class="form-select"><option>flood</option><option>drip</option><option>sprinkler</option><option>furrow</option></select></div>
+  <div class="col-md-3"><input name="duration_min" type="number" class="form-control" placeholder="min"></div>
+  <div class="col-md-3"><button class="btn btn-agri w-100" data-i18n="save"></button></div></form><div id="log" class="small"></div></div>
+{% endblock %}
+{% block scripts %}<script>
+let P = null, SAVED = [], M = null;
+const T = (en, te) => L() === 'te' ? te : en;
+function bi() { document.querySelectorAll('.bi18n').forEach(e => e.textContent = L() === 'te' ? e.dataset.te : e.dataset.en); }
+function daysFromDate(v) { const a = new Date(v + 'T00:00:00'), b = new Date(); b.setHours(0, 0, 0, 0); return Math.round((b - a) / 86400000); }
+function fillCrops() {
+  const cur = ck.value;
+  ck.innerHTML = '<option value="">' + t('select') + '</option>' + Object.entries(M.crops).map(([k, v]) => `<option value="${k}">${esc(L() === 'te' ? v.te : v.en)}</option>`).join('');
+  if (cur) ck.value = cur;
+  const s = sc.value;
+  sc.innerHTML = '<option value="">' + T('— enter manually —', '— చేతితో నమోదు —') + '</option>' + SAVED.map(c => `<option value="${c.id}">${esc(pick(c, 'crop'))} · ${c.planting_date}</option>`).join('');
+  if (s) sc.value = s;
+}
+async function init() {
+  M = await loadMeta(); SAVED = await API('/api/crops?status=active'); fillCrops(); bi(); lg();
+}
+sc.onchange = () => {
+  const c = SAVED.find(x => String(x.id) === sc.value);
+  if (!c) return;
+  ck.value = c.crop_key; pd.value = c.planting_date; dy.value = c.days_elapsed; du.value = c.duration_days;
+};
+pd.onchange = () => { if (pd.value) dy.value = Math.max(0, daysFromDate(pd.value)); };
+dy.oninput = () => { pd.value = ''; };
+ck.onchange = () => { if (ck.value && !du.value) du.placeholder = M.crops[ck.value].duration; };
+go.onclick = async () => {
+  if (!ck.value) return toast(T('Choose a crop', 'పంటను ఎంచుకోండి'), 'warning');
+  if (dy.value === '' && !pd.value) return toast(T('Enter the days since planting', 'నాటి ఎన్ని రోజులైందో ఇవ్వండి'), 'warning');
+  const body = { crop_key: ck.value, duration_days: du.value || null, soil_type: so.value || null, method: me.value || null, soil_moisture: sm.value || null };
+  if (pd.value) body.planting_date = pd.value; else body.days = dy.value;
+  try { P = await API('/api/irrigation/plan', { method: 'POST', body }); show(); } catch (e) { fail(e); }
+};
+function show() {
+  if (!P) return;
+  const n = P.now, col = { irrigate: 'danger', irrigate_if_dry: 'warning', wait: 'info', normal: 'secondary' }[n.level] || 'secondary';
+  const badge = { past: ['secondary', T('Done', 'పూర్తి')], current: ['success', T('Now', 'ఇప్పుడు')], upcoming: ['light text-dark border', T('Upcoming', 'రాబోయేది')] };
+  let h = `<div class="card-ai p-4 mb-3"><h5>${esc(L() === 'te' ? P.crop_te : P.crop_en)} · ${T('Day', 'రోజు')} ${P.day} / ${P.duration}</h5>
+    <div class="small text-muted">${T('Planted', 'నాటినది')}: ${P.planting_date}</div>
+    ${P.past_duration ? `<div class="alert alert-warning mt-2 mb-0">${T('This crop is past its usual duration - check if it is ready for harvest.', 'ఈ పంట సాధారణ వ్యవధి దాటింది - కోతకు సిద్ధమేమో చూడండి.')}</div>` : ''}
+    <div class="alert alert-${col} mt-2"><b>${T('Now', 'ఇప్పుడు')}: ${esc(pick(n.stage, 'name'))}</b>${n.water_critical ? ' ⚠ ' + T('water-critical', 'నీరు కీలకం') : ''}
+    <ul class="mb-0">${(L() === 'te' ? n.advice_te : n.advice_en).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
+    <div class="small text-muted">${P.forecast_available ? t('source') + ': ' + esc(P.source) : T('Weather forecast unavailable (save your district in Profile).', 'వాతావరణ అంచనా లేదు (ప్రొఫైల్‌లో జిల్లా సేవ్ చేయండి).')}</div></div>`;
+  h += `<div class="card-ai p-4 mb-3"><h5>${T('Stage-by-stage plan', 'దశలవారీ ప్రణాళిక')}</h5><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>${t('stage')}</th><th>${T('Dates', 'తేదీలు')}</th><th>${T('Days', 'రోజులు')}</th><th>${T('What to do', 'ఏం చేయాలి')}</th></tr></thead><tbody>`;
+  P.stages.forEach(s => {
+    const b = badge[s.status];
+    h += `<tr class="${s.status === 'current' ? 'table-success' : ''}"><td><b>${esc(pick(s, 'name'))}</b> ${s.critical ? '💧' : ''}<br><span class="badge bg-${b[0]}">${b[1]}</span></td><td class="small">${s.start_date}<br>→ ${s.end_date}</td><td>${s.start_day}–${s.end_day}</td><td class="small"><ul class="mb-0 ps-3">${(L() === 'te' ? s.tips_te : s.tips_en).map(x => `<li>${esc(x)}</li>`).join('')}</ul></td></tr>`;
+  });
+  h += `</tbody></table></div><div class="small text-muted">💧 = ${T('water-critical stage', 'నీరు అత్యంత అవసరమైన దశ')}</div></div>`;
+  if (P.key_dates.length) {
+    h += `<div class="card-ai p-4 mb-3"><h5>${T('Key irrigation dates', 'ముఖ్యమైన నీటి తడుల తేదీలు')}</h5>` + P.key_dates.map(k => {
+      const d = k.days_from_now, when = d < 0 ? T(`${-d} days ago`, `${-d} రోజుల క్రితం`) : d === 0 ? T('today', 'ఈరోజు') : T(`in ${d} days`, `${d} రోజుల్లో`);
+      return `<div class="border-bottom py-1 small ${d < 0 ? 'text-muted' : ''}"><b>${k.date}</b> (${when}) - ${esc(L() === 'te' ? k.te : k.en)}</div>`;
+    }).join('') + '</div>';
+  }
+  h += `<div class="alert alert-light small">${esc(L() === 'te' ? P.note_te : P.note_en)}</div><button class="btn btn-outline-agri no-print" onclick="print()">${t('print')}</button>`;
+  plan.innerHTML = h;
+}
+lf.onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(lf)); d.crop_record_id = sc.value || null;
+  try { await API('/api/irrigation/records', { method: 'POST', body: d }); lg(); toast('✔'); } catch (x) { fail(x); }
+};
+async function lg() {
+  const r = await API('/api/irrigation/records');
+  log.innerHTML = r.map(x => `<div>${x.date} · ${esc(x.method || '')} · ${x.duration_min || ''} min</div>`).join('') || '—';
+}
+window.addEventListener('langchange', () => { bi(); fillCrops(); show(); });
+init();
+</script>{% endblock %}

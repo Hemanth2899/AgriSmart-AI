@@ -1,0 +1,5 @@
+{% extends "app_base.html" %}{% block content %}<div class="card-ai p-4"><h4 data-i18n="reports"></h4><div class="d-flex flex-wrap gap-2 my-3 no-print" id="tabs"></div>
+<div class="table-responsive"><table class="table table-sm" id="tbl"></table></div><div class="no-print"><a id="pdf" class="btn btn-agri" data-i18n="download_pdf"></a> <button class="btn btn-outline-agri" onclick="print()" data-i18n="print"></button></div></div>{% endblock %}
+{% block scripts %}<script>const K=['disease','soil','recommendations','crops','fertilizer','irrigation','weather'];let cur='disease';
+tabs.innerHTML=K.map(k=>`<button class="btn btn-sm btn-outline-agri" onclick="load('${k}')">${k}</button>`).join('');
+async function load(k){cur=k;const r=await API('/api/reports/'+k);pdf.href=`/api/reports/${k}/pdf`;if(!r.length){tbl.innerHTML='<tr><td>—</td></tr>';return}const c=Object.keys(r[0]);tbl.innerHTML='<thead><tr>'+c.map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>'+r.map(o=>'<tr>'+c.map(x=>`<td>${esc(o[x]??'-')}</td>`).join('')+'</tr>').join('')+'</tbody>'}load('disease')</script>{% endblock %}

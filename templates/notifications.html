@@ -1,0 +1,42 @@
+{% extends "app_base.html" %}
+{% block content %}
+<div class="card-ai p-4">
+  <div class="d-flex justify-content-between">
+    <h4 data-i18n="notifications"></h4>
+    <button class="btn btn-sm btn-outline-agri" id="mr" data-i18n="mark_all_read"></button>
+  </div>
+  <div id="list" class="mt-3"></div>
+  <p class="small text-muted mt-3" id="notifNote"></p>
+</div>
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+let N = [];
+function show() {
+  const isTe = (typeof L === 'function' && L() === 'te');
+  document.getElementById('notifNote').textContent = isTe
+    ? 'పంట పనులు మరియు వాతావరణ హెచ్చరికల కోసం యాప్ మరియు ఇమెయిల్ నోటిఫికేషన్‌లు యాక్టివ్‌గా ఉన్నాయి.'
+    : 'In-app and email notifications are active for upcoming crop tasks and weather alerts.';
+
+
+  list.innerHTML = N.map(n => `
+    <div class="border rounded-4 p-2 mb-2 ${n.read ? 'opacity-50' : ''}">
+      <b>${esc(pick(n, 'title'))}</b> <span class="badge bg-light text-dark border">${n.kind}</span>
+      <div class="small">${esc(pick(n, 'body'))}</div>
+      <div class="small text-muted">${n.date.slice(0, 10)}</div>
+    </div>
+  `).join('') || (isTe ? 'ప్రస్తుతం నోటిఫికేషన్‌లు లేవు.' : 'No notifications yet.');
+}
+
+
+API('/api/notifications').then(r => { N = r; show(); });
+mr.onclick = async () => {
+  await API('/api/notifications/read', { method: 'POST' });
+  N.forEach(n => n.read = true);
+  show();
+};
+window.addEventListener('langchange', show);
+</script>
+{% endblock %}

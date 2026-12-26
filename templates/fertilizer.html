@@ -1,0 +1,9 @@
+{% extends "app_base.html" %}{% block content %}<div class="card-ai p-4 mb-3"><h4 data-i18n="fertilizer"></h4><select id="cs" class="form-select mb-2"></select>
+<div class="alert alert-warning small">Timing and nutrient focus only. <b>Doses are not generated</b> - follow your soil test and PJTSAU / ANGRAU / ICAR advice. / మోతాదు భూసార పరీక్ష, PJTSAU/ANGRAU సిఫారసు ప్రకారం.</div><div id="plan"></div></div>
+<div class="card-ai p-4"><h5 data-i18n="products"></h5><div id="prods" class="row g-2"></div></div>{% endblock %}
+{% block scripts %}<script>let P=null,C=[];
+async function init(){C=await API('/api/crops?status=active');cs.innerHTML=C.map(c=>`<option value="${c.id}">${esc(pick(c,'crop'))} · ${c.planting_date}</option>`).join('');cs.onchange=load;if(C.length)load();else plan.innerHTML='<a href="/crop-calendar" class="btn btn-agri">'+t('add_crop')+'</a>';
+ const pr=await API('/api/fertilizer/products');prods.innerHTML=pr.map(p=>`<div class="col-md-6"><div class="border rounded-4 p-2 small"><b>${esc(L()==='te'?p.name_te:p.name)}</b> · ${esc(p.composition)}<br>${esc(pick(p,'purpose'))}<br>⚠ ${esc(pick(p,'safety'))}</div></div>`).join('')}
+async function load(){P=await API('/api/fertilizer/plan/'+cs.value);show()}
+function show(){if(!P)return;plan.innerHTML=P.schedule.map(s=>`<div class="border rounded-4 p-3 mb-2 ${s.done?'opacity-50':''}"><b>${s.due_date}</b> <span class="badge text-bg-${s.days_to_go<0&&!s.done?'danger':'success'}">${s.done?t('done'):(s.days_to_go<0?t('overdue'):s.days_to_go+' d')}</span><div class="small">${esc(pick(s,'note'))}</div><div class="small mt-1">${s.products.map(p=>`<span class="badge bg-light text-dark border">${esc(L()==='te'?p.name_te:p.name)} <small>${esc(p.composition)}</small></span>`).join(' ')}</div></div>`).join('')}
+window.addEventListener('langchange',()=>{init()});init()</script>{% endblock %}
