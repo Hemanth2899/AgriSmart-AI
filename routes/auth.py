@@ -178,7 +178,11 @@ def email_resend():
 
 @bp.get("/email-confirmed")
 def email_confirmed():
-    return """<!doctype html>
+    if current_user.is_authenticated:
+        logout_user()
+    base_url = os.environ.get("APP_URL", "https://agrismart-ai-7ore.onrender.com").rstrip("/")
+    login_url = f"{base_url}/login"
+    return f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -191,7 +195,7 @@ def email_confirmed():
     <div style="font-size:3rem; color:#1b7f3b;">&#10004;</div>
     <h3 class="mt-2 fw-bold text-success">Confirmed Successfully!</h3>
     <p class="text-muted">Your email has been verified. You can now log in to your AgriSmart AI account.</p>
-    <a href="/login" class="btn btn-success w-100 py-2 mt-2" style="border-radius:12px;">Back to Login</a>
+    <a href="{login_url}" onclick="window.location.replace('{login_url}'); return false;" class="btn btn-success w-100 py-2 mt-2" style="border-radius:12px;">Back to Login</a>
   </div>
 </body>
 </html>"""
