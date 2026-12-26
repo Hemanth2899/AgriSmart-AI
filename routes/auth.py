@@ -50,6 +50,7 @@ def me():
 
 
 # ======================= Supabase email + password =======================
+import os
 import time
 from collections import defaultdict
 import requests
@@ -91,7 +92,8 @@ def email_signup():
             raise A.AuthError("weak_password", "Password must be 8 to 72 characters.", "పాస్‌వర్డ్ 8 నుండి 72 అక్షరాలు ఉండాలి.")
         if _too_many(f"signup:{request.remote_addr}"):
             raise A.AuthError("too_many", "Too many attempts. Try again in a few minutes.", "చాలా ప్రయత్నాలు. కొన్ని నిమిషాల తర్వాత ప్రయత్నించండి.", 429)
-        redirect = request.host_url.rstrip("/") + "/login"
+        base_url = os.environ.get("APP_URL", "https://agrismart-ai-7ore.onrender.com").rstrip("/")
+        redirect = base_url + "/api/auth/email-confirmed"
         status, body = _sb("/auth/v1/signup", {"email": email, "password": pw}, {"redirect_to": redirect})
         kind, msg = SB.classify_signup(status, body)
         if kind == "exists":
@@ -172,3 +174,24 @@ def email_resend():
             raise A.AuthError("email_rate_limited", "Too many emails were sent. Wait a while and try again.", "చాలా ఈమెయిల్‌లు పంపారు. కొంత సేపు ఆగి మళ్లీ ప్రయత్నించండి.", 429)
         return jsonify(ok=True, message_en="If this email is waiting for confirmation, a new link was sent.", message_te="ఈ ఈమెయిల్ ధృవీకరణ కోసం ఎదురుచూస్తుంటే కొత్త లింక్ పంపాం.")
     return _wrap(go)
+
+
+@bp.get("/email-confirmed")
+def email_confirmed():
+    return """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email Confirmed - AgriSmart AI</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light d-flex align-items-center justify-content-center p-3" style="min-height:100vh;">
+  <div class="card shadow-sm p-4 text-center" style="max-width:420px; width:100%; border-radius:20px;">
+    <div style="font-size:3rem; color:#1b7f3b;">&#10004;</div>
+    <h3 class="mt-2 fw-bold text-success">Confirmed Successfully!</h3>
+    <p class="text-muted">Your email has been verified. You can now log in to your AgriSmart AI account.</p>
+    <a href="/login" class="btn btn-success w-100 py-2 mt-2" style="border-radius:12px;">Back to Login</a>
+  </div>
+</body>
+</html>"""
