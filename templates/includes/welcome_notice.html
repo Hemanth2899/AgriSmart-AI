@@ -1,0 +1,217 @@
+<style>
+  .as-notice-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2050;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.62);
+    backdrop-filter: blur(3px);
+  }
+  .as-notice-overlay.show {
+    display: flex;
+  }
+  .as-notice-card {
+    width: 100%;
+    max-width: 520px;
+    background: #ffffff;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.25);
+    border: 1px solid #d5e6db;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    animation: asNoticeIn 0.2s ease-out;
+  }
+  @keyframes asNoticeIn {
+    from { opacity: 0; transform: translateY(10px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .as-notice-header {
+    background: #14532d;
+    color: #ffffff;
+    padding: 1.1rem 1.4rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .as-notice-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.16);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .as-notice-title {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .as-notice-subtitle {
+    margin: 0.15rem 0 0;
+    font-size: 0.8rem;
+    opacity: 0.88;
+  }
+  .as-notice-body {
+    padding: 1.35rem 1.4rem 1.1rem;
+    color: #1f2937;
+    font-size: 0.93rem;
+    line-height: 1.55;
+  }
+  .as-notice-lead {
+    background: #f3f7f4;
+    border-left: 4px solid #14532d;
+    padding: 0.75rem 0.9rem;
+    border-radius: 0 8px 8px 0;
+    font-weight: 600;
+    color: #14532d;
+    margin: 0 0 1rem;
+  }
+  .as-notice-lines {
+    margin: 0;
+    padding-left: 1.15rem;
+    color: #374151;
+  }
+  .as-notice-lines li {
+    margin-bottom: 0.45rem;
+  }
+  .as-notice-credit {
+    margin: 1rem 0 0;
+    padding-top: 0.8rem;
+    border-top: 1px solid #e5e7eb;
+    text-align: center;
+    font-size: 0.88rem;
+    color: #4b5563;
+  }
+  .as-notice-credit strong {
+    color: #14532d;
+    font-weight: 700;
+  }
+  .as-notice-footer {
+    padding: 0.9rem 1.4rem 1.25rem;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .as-notice-btn {
+    background: #14532d;
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    padding: 0.6rem 1.35rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .as-notice-btn:hover,
+  .as-notice-btn:focus {
+    background: #0f3f22;
+    outline: none;
+  }
+</style>
+
+<div id="asNoticeOverlay" class="as-notice-overlay" role="dialog" aria-modal="true" aria-labelledby="asNoticeTitle">
+  <div class="as-notice-card">
+    <div class="as-notice-header">
+      <div class="as-notice-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <path d="M12 8v4"></path>
+          <path d="M12 16h.01"></path>
+        </svg>
+      </div>
+      <div>
+        <h5 id="asNoticeTitle" class="as-notice-title">Authorized Access Notice</h5>
+        <p class="as-notice-subtitle">AgriSmart AI Platform</p>
+      </div>
+    </div>
+
+    <div class="as-notice-body">
+      <p class="as-notice-lead">
+        This site is strictly for use by farmers and government officials only.
+      </p>
+      <ul class="as-notice-lines">
+        <li>All crop, land, and field inspection records must be entered accurately for official verification and agricultural support.</li>
+        <li>Do not share your login password, OTP, or Staff Verification ID with any unauthorized person.</li>
+        <li>Submissions, review approvals, status updates, and CSV exports are logged for administrative audit purposes.</li>
+        <li>Unauthorized access or misuse of this portal and its records is strictly prohibited.</li>
+        <li>By continuing, you agree to use AgriSmart AI solely for legitimate farming and official duties.</li>
+      </ul>
+      <p class="as-notice-credit">
+        Created by <strong>Hemanth Yarragudi</strong>
+      </p>
+    </div>
+
+    <div class="as-notice-footer">
+      <button type="button" id="asNoticeAcceptBtn" class="as-notice-btn">
+        I Understand &amp; Continue
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const STORAGE_KEY = 'agrismart_welcome_shown';
+    const path = window.location.pathname || '';
+    const isAuthPage = /\/(login|signin|register|signup|logout)(\/|$)/i.test(path);
+
+    function safeGet() {
+      try { return window.sessionStorage.getItem(STORAGE_KEY); } catch (e) { return null; }
+    }
+    function safeSet(val) {
+      try { window.sessionStorage.setItem(STORAGE_KEY, val); } catch (e) {}
+    }
+    function safeRemove() {
+      try { window.sessionStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    }
+
+    // Reset flag whenever the user is on a login/logout page so the next login shows the box again
+    if (isAuthPage) {
+      safeRemove();
+      return;
+    }
+
+    // Clear the flag when any Logout link or form is clicked
+    document.addEventListener('click', function (ev) {
+      const target = ev.target && ev.target.closest ? ev.target.closest('a, button') : null;
+      if (!target) return;
+      const href = (target.getAttribute('href') || '').toLowerCase();
+      const form = target.closest('form');
+      const action = (form ? form.getAttribute('action') || '' : '').toLowerCase();
+      if (href.includes('logout') || action.includes('logout')) {
+        safeRemove();
+      }
+    });
+
+    function initNotice() {
+      if (safeGet() === '1') return;
+
+      const overlay = document.getElementById('asNoticeOverlay');
+      const btn = document.getElementById('asNoticeAcceptBtn');
+      if (!overlay || !btn) return;
+
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      overlay.classList.add('show');
+      btn.focus();
+
+      btn.addEventListener('click', function () {
+        safeSet('1');
+        overlay.classList.remove('show');
+        document.body.style.overflow = prevOverflow;
+      });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initNotice);
+    } else {
+      initNotice();
+    }
+  })();
+</script>

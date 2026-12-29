@@ -85,6 +85,9 @@
     if (logoutBtn) {
       logoutBtn.addEventListener('click', async () => {
         try {
+          window.sessionStorage.removeItem('agrismart_welcome_shown');
+        } catch (_) {}
+        try {
           const res = await govFetch('/api/inspection/auth/logout', { method: 'POST', body: '{}' });
           window.location.href = res.redirect || '/inspection/login';
         } catch (_) {
@@ -94,5 +97,8 @@
     }
   </script>
   {% block scripts %}{% endblock %}
+  {% if gov_user %}
+    {% include "includes/welcome_notice.html" %}
+  {% endif %}
 </body>
 </html>
