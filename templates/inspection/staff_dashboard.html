@@ -1,0 +1,1405 @@
+{% extends "inspection/base_gov.html" %}
+{% block title %}Sachivalayam Staff Dashboard - AgriSmart AI{% endblock %}
+
+{% block head %}
+<style>
+  .slot-bar { height: 8px; border-radius: 999px; background: #e1ede5; overflow: hidden; }
+  .slot-fill { height: 100%; background: linear-gradient(90deg, #1b7f3b, #2ea04e); transition: width .25s ease; }
+  .row-new { background-color: #fffdf0 !important; }
+  .row-modified { background-color: #f0f7ff !important; }
+  .save-bar {
+    position: sticky;
+    bottom: 12px;
+    z-index: 20;
+    background: rgba(255, 255, 255, .97);
+    backdrop-filter: blur(6px);
+    border: 1px solid #cce2d3;
+    border-radius: 16px;
+    box-shadow: 0 10px 28px rgba(20, 83, 45, .14);
+  }
+  .chart-wrap { position: relative; height: 270px; }
+  .empty-chart {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #6c757d;
+    font-size: .9rem;
+    text-align: center;
+    padding: 1rem;
+  }
+  .table-compact td, .table-compact th { padding: .55rem .65rem; font-size: .875rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- HEADER -->
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-3 gap-2">
+  <div>
+    <h3 class="fw-bold mb-1" style="color:#14532d;">Sachivalayam Staff Dashboard</h3>
+    <p id="staffLocation" class="text-muted small mb-1">
+      {{ gov_user.sachivalayam_name }} • {{ gov_user.mandal_name }}, {{ gov_user.staff_district_name }}, {{ gov_user.staff_state_name }}
+    </p>
+    <div class="d-flex flex-wrap align-items-center gap-2 small text-muted">
+      <span>Staff ID: <code id="sMaskedId">{{ gov_user.active_staff_id_masked }}</code></span>
+      <span id="staffRefBadge" class="badge bg-light text-dark border d-none"></span>
+      <span id="sSavedAt" class="text-muted"></span>
+      <span id="dirtyBadge" class="badge bg-warning text-dark d-none"></span>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <span id="staffDeadline" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2">
+      Loading period...
+    </span>
+    <span class="badge bg-success rounded-pill px-3 py-2">
+      <i class="bi bi-patch-check me-1"></i>Staff ID Verified
+    </span>
+  </div>
+</div>
+
+<!-- ALERTS -->
+<div id="staffAlert" class="alert d-none mb-3"></div>
+<div id="lockBanner" class="alert alert-secondary border d-none mb-3">
+  <i class="bi bi-lock-fill me-2"></i><span id="lockBannerText"></span>
+</div>
+<div id="remarksBanner" class="alert alert-warning border-warning d-none mb-3">
+  <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Returned for Correction — Reviewer Remarks</div>
+  <div id="remarksText" class="small"></div>
+</div>
+
+<!-- KPI CARDS -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Registered Farmers</div>
+      <div id="sFarmers" class="kpi-val mt-1">0</div>
+      <div class="slot-bar mt-2"><div id="sSlotProgress" class="slot-fill" style="width:0%;"></div></div>
+      <div class="small text-muted mt-1" style="font-size:.75rem;">Max 500 per Sachivalayam</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Remaining Slots</div>
+      <div id="sRemaining" class="kpi-val mt-1">500</div>
+      <div class="small text-muted mt-2" style="font-size:.75rem;">Available entries</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Total Acres</div>
+      <div id="sAcres" class="kpi-val mt-1">0.00</div>
+      <div class="small text-muted mt-2" style="font-size:.75rem;">Cultivated area</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Damaged Farmers</div>
+      <div id="sDamaged" class="kpi-val mt-1 text-danger">0</div>
+      <div class="small text-muted mt-2" style="font-size:.75rem;">Low to Complete Loss</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Total Crops</div>
+      <div id="sCropsCount" class="kpi-val mt-1">0</div>
+      <div class="small text-muted mt-2" style="font-size:.75rem;">Distinct crop types</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Submission Status</div>
+      <div id="sStatus" class="fw-bold fs-5 mt-2 text-success">Not Started</div>
+      <div class="small text-muted mt-2" style="font-size:.75rem;">Draft editable until submit</div>
+    </div>
+  </div>
+</div>
+
+<!-- QUICK ADD FARMER CARD -->
+<div class="card-gov p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h5 class="fw-bold mb-0" style="color:#14532d;">
+      <i class="bi bi-person-plus-fill me-2 text-success"></i>Add Farmer Record
+    </h5>
+    <span class="small text-muted">Duplicate mobile + crop entries are automatically blocked</span>
+  </div>
+
+  <div id="formAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+
+  <form id="addFarmerForm" class="row g-3" novalidate>
+    <div class="col-md-6 col-lg-3">
+      <label for="fName" class="form-label small fw-semibold mb-1">Farmer Name *</label>
+      <input type="text" id="fName" class="form-control rounded-3" placeholder="e.g. Ramesh Reddy" minlength="2" maxlength="120" required>
+    </div>
+    <div class="col-md-6 col-lg-2">
+      <label for="fMobile" class="form-label small fw-semibold mb-1">Mobile Number *</label>
+      <input type="tel" id="fMobile" class="form-control rounded-3" placeholder="10-digit (6–9)" maxlength="10" inputmode="numeric" required>
+    </div>
+    <div class="col-md-6 col-lg-3">
+      <label for="fVillage" class="form-label small fw-semibold mb-1">Village Name *</label>
+      <input type="text" id="fVillage" class="form-control rounded-3" placeholder="e.g. Gopalpur" minlength="2" maxlength="120" required>
+    </div>
+    <div class="col-md-6 col-lg-2">
+      <label for="fCrop" class="form-label small fw-semibold mb-1">Crop Name *</label>
+      <input type="text" id="fCrop" list="cropDatalist" class="form-control rounded-3" placeholder="Select or type crop" minlength="2" maxlength="80" required>
+      <datalist id="cropDatalist"></datalist>
+    </div>
+    <div class="col-md-4 col-lg-2">
+      <label for="fAcres" class="form-label small fw-semibold mb-1">Acres (0–500) *</label>
+      <input type="number" id="fAcres" class="form-control rounded-3" placeholder="e.g. 2.50" step="0.01" min="0.01" max="500" required>
+    </div>
+    <div class="col-md-4 col-lg-3">
+      <label for="fDamage" class="form-label small fw-semibold mb-1">Crop Damage <span class="text-muted fw-normal">(Optional — future assurance)</span></label>
+      <select id="fDamage" class="form-select rounded-3"></select>
+    </div>
+    <div class="col-md-4 col-lg-2">
+      <label for="fDamagePct" class="form-label small fw-semibold mb-1">Damage % <span class="text-muted fw-normal">(Optional)</span></label>
+      <input type="number" id="fDamagePct" class="form-control rounded-3" placeholder="Optional (0–100)" step="0.01" min="0" max="100">
+    </div>
+    <div class="col-md-12 col-lg-7">
+      <label for="fRemarks" class="form-label small fw-semibold mb-1">Remarks (Optional, max 300 chars)</label>
+      <input type="text" id="fRemarks" class="form-control rounded-3" placeholder="Optional inspection notes (e.g. pest/flood impact)" maxlength="300">
+    </div>
+    <div class="col-12 d-flex flex-wrap gap-2">
+      <button type="submit" id="addDraftBtn" class="btn btn-outline-success rounded-3 px-4 fw-semibold">
+        <i class="bi bi-plus-circle me-1"></i>Add to Draft Table
+      </button>
+      <button type="button" id="saveOneBtn" class="btn btn-gov px-4">
+        <i class="bi bi-cloud-arrow-up me-1"></i>Save Farmer Now
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- FARMER REGISTRATION TABLE -->
+<div class="card-gov p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <h5 class="fw-bold mb-0" style="color:#14532d;">
+        <i class="bi bi-table me-2 text-success"></i>Farmer Registration Table
+      </h5>
+      <div id="tableCountLabel" class="small text-muted mt-1">Showing 0 records</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <input type="text" id="searchInput" class="form-control form-control-sm rounded-3" style="width:200px;" placeholder="Search name, mobile, village...">
+      <select id="filterCrop" class="form-select form-select-sm rounded-3" style="width:150px;">
+        <option value="">All Crops</option>
+      </select>
+      <select id="filterDamage" class="form-select form-select-sm rounded-3" style="width:170px;">
+        <option value="">All Damage Levels</option>
+      </select>
+      <select id="pageSizeSelect" class="form-select form-select-sm rounded-3" style="width:105px;">
+        <option value="25">25 / page</option>
+        <option value="50" selected>50 / page</option>
+        <option value="100">100 / page</option>
+        <option value="500">All (500)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-hover table-compact align-middle mb-0">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Farmer Name</th>
+          <th>Mobile</th>
+          <th>Village</th>
+          <th>Crop</th>
+          <th class="text-end">Acres</th>
+          <th>Crop Damage</th>
+          <th class="text-end">Damage %</th>
+          <th>Remarks</th>
+          <th>State</th>
+          <th class="text-nowrap">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="farmersTableBody">
+        <tr><td colspan="11" class="text-muted text-center py-4">Loading farmer records...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2">
+    <div id="pageInfo" class="small text-muted">Page 1 of 1</div>
+    <nav aria-label="Farmer table pagination">
+      <ul id="paginationBar" class="pagination pagination-sm mb-0"></ul>
+    </nav>
+  </div>
+</div>
+
+<!-- STICKY SAVE DATA BAR -->
+<div class="save-bar px-3 px-md-4 py-3 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+  <div>
+    <div class="fw-bold small" style="color:#14532d;" id="saveBarStatus">All changes are synced with the database.</div>
+    <div class="text-muted" style="font-size:.78rem;">
+      Click <strong>SAVE DATA</strong> to store unsaved &amp; modified rows, then click <strong>FINAL SUBMIT</strong> to lock and send them for District Admin review.
+    </div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <a id="exportCsvBtn" href="/api/inspection/export/csv" class="btn btn-outline-success rounded-3">
+      <i class="bi bi-download me-1"></i>Export CSV
+    </a>
+    <button type="button" id="discardBtn" class="btn btn-outline-secondary rounded-3 d-none">
+      Discard Unsaved
+    </button>
+    <button type="button" id="saveDataBtn" class="btn btn-gov px-4 py-2">
+      <span id="saveSpinner" class="spinner-border spinner-border-sm me-2 d-none" role="status" aria-hidden="true"></span>
+      <i class="bi bi-floppy2-fill me-1"></i>SAVE DATA
+    </button>
+    <button type="button" id="finalSubmitBtn" class="btn btn-danger rounded-3 px-4 py-2 fw-semibold">
+      <i class="bi bi-send-check-fill me-1"></i><span id="finalSubmitLabel">FINAL SUBMIT</span>
+    </button>
+  </div>
+</div>
+
+<!-- CROP SUMMARY TABLE + CHARTS -->
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="card-gov p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
+        <h5 class="fw-bold mb-0" style="color:#14532d;">
+          <i class="bi bi-bar-chart-fill me-2 text-success"></i>Cultivated Acres by Crop
+        </h5>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="cropAcresChart"></canvas>
+        <div id="cropAcresEmpty" class="empty-chart">Add farmer records to view cultivated acres by crop.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card-gov p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
+        <h5 class="fw-bold mb-0" style="color:#14532d;">
+          <i class="bi bi-pie-chart-fill me-2 text-success"></i>Crop Damage Distribution
+        </h5>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="damageDistChart"></canvas>
+        <div id="damageDistEmpty" class="empty-chart">Add farmer records to view damage category distribution.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card-gov p-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h5 class="fw-bold mb-0" style="color:#14532d;">
+      <i class="bi bi-calculator me-2 text-success"></i>Crop-wise Summary
+    </h5>
+    <span id="summarySyncBadge" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1">
+      Synced with database
+    </span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Crop Name</th>
+          <th class="text-end">Farmers</th>
+          <th class="text-end">Total Acres</th>
+          <th class="text-end">Share of Area</th>
+          <th class="text-end">Damaged Farmers</th>
+        </tr>
+      </thead>
+      <tbody id="sCropBody">
+        <tr><td colspan="5" class="text-muted text-center py-3">No farmers registered yet.</td></tr>
+      </tbody>
+      <tfoot id="sCropFoot" class="table-light fw-bold d-none"></tfoot>
+    </table>
+  </div>
+</div>
+
+<!-- EDIT FARMER MODAL -->
+<div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-bottom">
+        <h5 class="modal-title fw-bold" id="editModalLabel" style="color:#14532d;">Edit Farmer Record</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="editAlert" class="alert alert-danger d-none py-2 px-3 small mb-3"></div>
+        <form id="editForm" class="row g-3" novalidate>
+          <input type="hidden" id="eRowKey">
+          <input type="hidden" id="eRowSaved">
+          <div class="col-md-6">
+            <label for="eName" class="form-label small fw-semibold">Farmer Name *</label>
+            <input type="text" id="eName" class="form-control rounded-3" minlength="2" maxlength="120" required>
+          </div>
+          <div class="col-md-6">
+            <label for="eMobile" class="form-label small fw-semibold">Mobile Number *</label>
+            <input type="tel" id="eMobile" class="form-control rounded-3" maxlength="10" inputmode="numeric" required>
+          </div>
+          <div class="col-md-6">
+            <label for="eVillage" class="form-label small fw-semibold">Village Name *</label>
+            <input type="text" id="eVillage" class="form-control rounded-3" minlength="2" maxlength="120" required>
+          </div>
+          <div class="col-md-6">
+            <label for="eCrop" class="form-label small fw-semibold">Crop Name *</label>
+            <input type="text" id="eCrop" list="cropDatalist" class="form-control rounded-3" minlength="2" maxlength="80" required>
+          </div>
+          <div class="col-md-4">
+            <label for="eAcres" class="form-label small fw-semibold">Cultivated Acres *</label>
+            <input type="number" id="eAcres" class="form-control rounded-3" step="0.01" min="0.01" max="500" required>
+          </div>
+          <div class="col-md-4">
+            <label for="eDamage" class="form-label small fw-semibold">Crop Damage <span class="text-muted fw-normal">(Optional — future assurance)</span></label>
+            <select id="eDamage" class="form-select rounded-3"></select>
+          </div>
+          <div class="col-md-4">
+            <label for="eDamagePct" class="form-label small fw-semibold">Damage % <span class="text-muted fw-normal">(Optional)</span></label>
+            <input type="number" id="eDamagePct" class="form-control rounded-3" placeholder="Optional (0–100)" step="0.01" min="0" max="100">
+          </div>
+          <div class="col-12">
+            <label for="eRemarks" class="form-label small fw-semibold">Remarks (max 300 chars)</label>
+            <input type="text" id="eRemarks" class="form-control rounded-3" maxlength="300">
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer border-top">
+        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="editApplyDraftBtn" class="btn btn-outline-success rounded-3 fw-semibold">
+          Stage Change (Use SAVE DATA)
+        </button>
+        <button type="button" id="editSaveNowBtn" class="btn btn-gov px-4">
+          Save Change Now
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- FINAL SUBMIT CONFIRMATION MODAL -->
+<div class="modal fade" id="submitModal" tabindex="-1" aria-labelledby="submitModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-bottom">
+        <h5 class="modal-title fw-bold" id="submitModalLabel" style="color:#14532d;">
+          <i class="bi bi-shield-lock-fill me-2 text-danger"></i>Confirm Final Submission
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="submitModalAlert" class="alert alert-danger d-none py-2 px-3 small mb-3"></div>
+        <p class="small mb-3">
+          You are about to submit all <strong>saved</strong> farmer records for official District Admin verification.
+          Once submitted, editing will be <strong>locked</strong> unless a District Admin returns it for correction.
+        </p>
+        <div class="p-3 rounded-3 mb-3 small" style="background:#f3f7f4;border:1px solid #d5e6db;">
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Saved Farmers:</span>
+            <strong id="subSumFarmers">0</strong>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Total Cultivated Acres:</span>
+            <strong id="subSumAcres">0.00</strong>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Distinct Crops:</span>
+            <strong id="subSumCrops">0</strong>
+          </div>
+          <div class="d-flex justify-content-between">
+            <span class="text-muted">Damaged Farmers:</span>
+            <strong id="subSumDamaged">0</strong>
+          </div>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="confirmLockCheck">
+          <label class="form-check-label small" for="confirmLockCheck">
+            I confirm that all saved farmer entries are verified and understand editing will be locked after submission.
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer border-top">
+        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="confirmFinalSubmitBtn" class="btn btn-danger rounded-3 px-4 fw-semibold" disabled>
+          <span id="submitSpinner" class="spinner-border spinner-border-sm me-2 d-none" role="status" aria-hidden="true"></span>
+          Submit &amp; Lock
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script>
+  const PHONE_RE = /^[6-9][0-9]{9}$/;
+  const DEC2_RE = /^\d+(\.\d{1,2})?$/;
+  const DAMAGE_COLORS = {
+    'No Damage': '#1b7f3b',
+    'Low Damage': '#84cc16',
+    'Moderate Damage': '#f59e0b',
+    'Severe Damage': '#f97316',
+    'Complete Crop Loss': '#dc2626',
+  };
+  const DAMAGE_BADGES = {
+    'No Damage': 'bg-success-subtle text-success border border-success-subtle',
+    'Low Damage': 'bg-info-subtle text-info-emphasis border border-info-subtle',
+    'Moderate Damage': 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+    'Severe Damage': 'bg-danger-subtle text-danger border border-danger-subtle',
+    'Complete Crop Loss': 'bg-danger text-white',
+  };
+
+  const state = {
+    savedRows: [],
+    modified: new Map(), // key: saved row numeric id -> updated fields object
+    pendingNew: [],      // array of { tempKey, farmer_name, ... }
+    tempCounter: 1,
+    serverCropSummary: [],
+    serverDamageSummary: [],
+    damageOptions: ['No Damage', 'Low Damage', 'Moderate Damage', 'Severe Damage', 'Complete Crop Loss'],
+    commonCrops: [],
+    maxLimit: 500,
+    isEditable: true,
+    lockReason: null,
+    submission: { status: 'Not Started', reference_number: null, updated_at: null },
+    deadline: null,
+    page: 1,
+    pageSize: 50,
+    cropChart: null,
+    damageChart: null,
+    optionsInitialized: false,
+  };
+
+  const editModalEl = document.getElementById('editModal');
+  const editModal = new bootstrap.Modal(editModalEl);
+  const submitModalEl = document.getElementById('submitModal');
+  const submitModal = new bootstrap.Modal(submitModalEl);
+
+  function collapseSpaces(val) {
+    return String(val || '').trim().replace(/\s+/g, ' ');
+  }
+
+  function formatPct(val) {
+    if (val === null || val === undefined || val === '') return '-';
+    return Number(val).toFixed(2).replace(/\.00$/, '') + '%';
+  }
+
+  function formatAcres(val) {
+    return Number(val || 0).toFixed(2);
+  }
+
+  function toApiPayload(row, includeId = false) {
+    const payload = {
+      farmer_name: row.farmer_name,
+      mobile_number: row.mobile_number,
+      village_name: row.village_name,
+      crop_name: row.crop_name,
+      cultivated_acres: row.cultivated_acres,
+      crop_damage: row.damage_unassessed ? '' : row.crop_damage,
+      damage_percentage: row.damage_percentage,
+      remarks: row.remarks,
+    };
+    if (includeId) payload.id = Number(row.id);
+    return payload;
+  }
+
+  function isDirty() {
+    return state.pendingNew.length > 0 || state.modified.size > 0;
+  }
+
+  function getCombinedRows() {
+    const out = [];
+    for (const r of state.savedRows) {
+      if (state.modified.has(r.id)) {
+        const edited = state.modified.get(r.id);
+        out.push(Object.assign({}, r, edited, { rowKey: 'id:' + r.id, rowState: 'modified' }));
+      } else {
+        out.push(Object.assign({}, r, { rowKey: 'id:' + r.id, rowState: 'saved' }));
+      }
+    }
+    for (const p of state.pendingNew) {
+      out.push(Object.assign({}, p, { id: null, rowKey: p.tempKey, rowState: 'new' }));
+    }
+    return out;
+  }
+
+  function findDuplicate(candidate, excludeRowKey) {
+    const targetKey = `${candidate.mobile_number}|${candidate.crop_name.toLowerCase()}`;
+    for (const row of getCombinedRows()) {
+      if (excludeRowKey && row.rowKey === excludeRowKey) continue;
+      const existingKey = `${row.mobile_number}|${row.crop_name.toLowerCase()}`;
+      if (existingKey === targetKey) return row;
+    }
+    return null;
+  }
+
+  function validateFormFields(prefix, excludeRowKey) {
+    const name = collapseSpaces(document.getElementById(prefix + 'Name').value);
+    if (name.length < 2 || name.length > 120) {
+      return { error: 'Farmer name must be between 2 and 120 characters.' };
+    }
+
+    const mobile = String(document.getElementById(prefix + 'Mobile').value || '').replace(/[\s\-]/g, '');
+    if (!PHONE_RE.test(mobile)) {
+      return { error: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.' };
+    }
+
+    const village = collapseSpaces(document.getElementById(prefix + 'Village').value);
+    if (village.length < 2 || village.length > 120) {
+      return { error: 'Village name must be between 2 and 120 characters.' };
+    }
+
+    const crop = collapseSpaces(document.getElementById(prefix + 'Crop').value);
+    if (crop.length < 2 || crop.length > 80) {
+      return { error: 'Crop name must be between 2 and 80 characters.' };
+    }
+
+    const acresStr = String(document.getElementById(prefix + 'Acres').value || '').trim();
+    if (!acresStr || !DEC2_RE.test(acresStr)) {
+      return { error: 'Cultivated acres must be a valid positive number with at most 2 decimal places.' };
+    }
+    const acres = Number(acresStr);
+    if (!Number.isFinite(acres) || acres <= 0 || acres > 500) {
+      return { error: 'Cultivated acres must be greater than 0 and at most 500.' };
+    }
+
+    const rawDamage = collapseSpaces(document.getElementById(prefix + 'Damage').value);
+    const damage = rawDamage || 'No Damage';
+    if (!state.damageOptions.includes(damage)) {
+      return { error: 'Select a valid crop damage level.' };
+    }
+
+    const pctStr = String(document.getElementById(prefix + 'DamagePct').value || '').trim();
+    let pct = null;
+    if (pctStr === '') {
+      if (!rawDamage) pct = null;
+      else if (damage === 'No Damage') pct = 0;
+      else if (damage === 'Complete Crop Loss') pct = 100;
+      else pct = null;
+    } else {
+      if (!DEC2_RE.test(pctStr)) {
+        return { error: 'Damage percentage must be a valid number with at most 2 decimal places.' };
+      }
+      pct = Number(pctStr);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+        return { error: 'Damage percentage must be between 0 and 100.' };
+      }
+      if (!rawDamage && pct > 0) {
+        return { error: 'Select a Crop Damage level before entering a damage percentage above 0.' };
+      }
+      if (damage === 'No Damage' && pct > 0) {
+        return { error: "Damage percentage must be 0 when Crop Damage is 'No Damage'." };
+      }
+    }
+
+    const remarks = collapseSpaces(document.getElementById(prefix + 'Remarks').value);
+    if (remarks.length > 300) {
+      return { error: 'Remarks must be 300 characters or fewer.' };
+    }
+
+    const clean = {
+      farmer_name: name,
+      mobile_number: mobile,
+      village_name: village,
+      crop_name: crop,
+      cultivated_acres: Number(acres.toFixed(2)),
+      crop_damage: damage,
+      damage_unassessed: !rawDamage,
+      damage_percentage: pct === null ? null : Number(pct.toFixed(2)),
+      remarks: remarks,
+    };
+
+    const dup = findDuplicate(clean, excludeRowKey);
+    if (dup) {
+      return { error: `Duplicate entry: mobile ${clean.mobile_number} is already registered for '${clean.crop_name}' (${dup.farmer_name}).` };
+    }
+    return { data: clean };
+  }
+
+  function populateStaticOptions() {
+    if (state.optionsInitialized) return;
+
+    const dl = document.getElementById('cropDatalist');
+    dl.textContent = '';
+    state.commonCrops.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      dl.appendChild(opt);
+    });
+
+    ['fDamage', 'eDamage'].forEach(id => {
+      const sel = document.getElementById(id);
+      sel.textContent = '';
+      const optNone = document.createElement('option');
+      optNone.value = '';
+      optNone.textContent = '-- Optional / Not Assessed Yet --';
+      sel.appendChild(optNone);
+      state.damageOptions.forEach(label => {
+        const opt = document.createElement('option');
+        opt.value = label;
+        opt.textContent = label;
+        sel.appendChild(opt);
+      });
+    });
+
+    const fDmg = document.getElementById('filterDamage');
+    fDmg.textContent = '';
+    const optAll = document.createElement('option');
+    optAll.value = '';
+    optAll.textContent = 'All Damage Levels';
+    fDmg.appendChild(optAll);
+    state.damageOptions.forEach(label => {
+      const opt = document.createElement('option');
+      opt.value = label;
+      opt.textContent = label;
+      fDmg.appendChild(opt);
+    });
+
+    document.getElementById('fDamagePct').value = '';
+    state.optionsInitialized = true;
+  }
+
+  function syncDamageDefault(selectId, pctId) {
+    const val = document.getElementById(selectId).value;
+    const pctEl = document.getElementById(pctId);
+    if (!val) pctEl.value = '';
+    else if (val === 'No Damage') pctEl.value = '0';
+    else if (val === 'Complete Crop Loss') pctEl.value = '100';
+  }
+  document.getElementById('fDamage').addEventListener('change', () => syncDamageDefault('fDamage', 'fDamagePct'));
+  document.getElementById('eDamage').addEventListener('change', () => syncDamageDefault('eDamage', 'eDamagePct'));
+
+  function applyServerData(data, opts = {}) {
+    const { preservePending = false, removedId = null, savedTempKey = null } = opts;
+
+    state.savedRows = Array.isArray(data.farmers) ? data.farmers : [];
+    state.serverCropSummary = Array.isArray(data.crop_summary) ? data.crop_summary : [];
+    state.serverDamageSummary = Array.isArray(data.damage_summary) ? data.damage_summary : [];
+    if (Array.isArray(data.damage_options) && data.damage_options.length) state.damageOptions = data.damage_options;
+    if (Array.isArray(data.common_crops)) state.commonCrops = data.common_crops;
+    if (data.stats && data.stats.max_limit) state.maxLimit = data.stats.max_limit;
+    state.isEditable = Boolean(data.is_editable);
+    state.lockReason = data.lock_reason || null;
+    state.submission = data.submission || { status: 'Not Started', reference_number: null, updated_at: null };
+    state.deadline = data.deadline || null;
+
+    if (data.assignment && data.assignment.masked_staff_id) {
+      document.getElementById('sMaskedId').textContent = data.assignment.masked_staff_id;
+    }
+
+    if (!preservePending) {
+      state.modified.clear();
+      state.pendingNew = [];
+    } else {
+      if (removedId !== null) state.modified.delete(removedId);
+      if (savedTempKey !== null) {
+        state.pendingNew = state.pendingNew.filter(p => p.tempKey !== savedTempKey);
+      }
+      const existingIds = new Set(state.savedRows.map(r => r.id));
+      for (const mid of Array.from(state.modified.keys())) {
+        if (!existingIds.has(mid)) state.modified.delete(mid);
+      }
+    }
+
+    populateStaticOptions();
+    renderAll();
+  }
+
+  function computeLiveSummaries(rows) {
+    const cropMap = new Map();
+    const dmgMap = new Map();
+    state.damageOptions.forEach(d => dmgMap.set(d, { crop_damage: d, farmer_count: 0, total_acres: 0 }));
+
+    for (const r of rows) {
+      const ck = r.crop_name.toLowerCase();
+      if (!cropMap.has(ck)) {
+        cropMap.set(ck, { crop_name: r.crop_name, farmer_count: 0, total_acres: 0, damaged_farmers: 0 });
+      }
+      const cObj = cropMap.get(ck);
+      cObj.farmer_count += 1;
+      cObj.total_acres += Number(r.cultivated_acres || 0);
+      if (r.crop_damage !== 'No Damage') cObj.damaged_farmers += 1;
+
+      const dObj = dmgMap.get(r.crop_damage);
+      if (dObj) {
+        dObj.farmer_count += 1;
+        dObj.total_acres += Number(r.cultivated_acres || 0);
+      }
+    }
+
+    const cropSummary = Array.from(cropMap.values()).sort((a, b) => {
+      if (b.total_acres !== a.total_acres) return b.total_acres - a.total_acres;
+      return a.crop_name.localeCompare(b.crop_name);
+    });
+    const damageSummary = state.damageOptions.map(d => dmgMap.get(d));
+    return { cropSummary, damageSummary };
+  }
+
+  function updateCropFilterOptions(rows) {
+    const sel = document.getElementById('filterCrop');
+    const prev = sel.value;
+    const names = Array.from(new Set(rows.map(r => r.crop_name))).sort((a, b) => a.localeCompare(b));
+    sel.textContent = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = 'All Crops';
+    sel.appendChild(allOpt);
+    names.forEach(n => {
+      const opt = document.createElement('option');
+      opt.value = n;
+      opt.textContent = n;
+      sel.appendChild(opt);
+    });
+    if (names.includes(prev)) sel.value = prev;
+  }
+
+  function renderHeaderAndLocks() {
+    const dl = document.getElementById('staffDeadline');
+    if (state.deadline) {
+      let badgeTxt = `${state.deadline.period_name} • `;
+      if (!state.deadline.has_started) badgeTxt += 'Not started yet';
+      else if (state.deadline.is_expired) badgeTxt += 'Closed';
+      else badgeTxt += `${state.deadline.days_remaining} day(s) left`;
+      dl.textContent = badgeTxt;
+      dl.className = state.deadline.is_expired || !state.deadline.has_started
+        ? 'badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2'
+        : 'badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2';
+    } else {
+      dl.textContent = 'No active period';
+      dl.className = 'badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2';
+    }
+
+    const refBadge = document.getElementById('staffRefBadge');
+    if (state.submission && state.submission.reference_number) {
+      refBadge.textContent = 'Ref: ' + state.submission.reference_number;
+      refBadge.classList.remove('d-none');
+    } else {
+      refBadge.classList.add('d-none');
+    }
+
+    const savedAtEl = document.getElementById('sSavedAt');
+    savedAtEl.textContent = state.submission && state.submission.updated_at
+      ? 'Last DB save: ' + new Date(state.submission.updated_at).toLocaleString()
+      : '';
+
+    const lockBanner = document.getElementById('lockBanner');
+    if (!state.isEditable && state.lockReason) {
+      document.getElementById('lockBannerText').textContent = state.lockReason;
+      lockBanner.classList.remove('d-none');
+    } else {
+      lockBanner.classList.add('d-none');
+    }
+
+    const remarksBanner = document.getElementById('remarksBanner');
+    if (state.submission && state.submission.status === 'Returned for Correction' && state.submission.review_remarks) {
+      document.getElementById('remarksText').textContent = state.submission.review_remarks;
+      remarksBanner.classList.remove('d-none');
+    } else {
+      remarksBanner.classList.add('d-none');
+    }
+
+    const formEls = document.querySelectorAll('#addFarmerForm input, #addFarmerForm select, #addFarmerForm button');
+    formEls.forEach(el => { el.disabled = !state.isEditable; });
+
+    document.getElementById('saveDataBtn').disabled = !state.isEditable;
+    document.getElementById('finalSubmitBtn').disabled = !state.isEditable;
+    document.getElementById('finalSubmitLabel').textContent =
+      state.submission && state.submission.status === 'Returned for Correction'
+        ? 'RESUBMIT'
+        : 'FINAL SUBMIT';
+
+    const dirty = isDirty();
+    const dirtyBadge = document.getElementById('dirtyBadge');
+    const discardBtn = document.getElementById('discardBtn');
+    const saveBarStatus = document.getElementById('saveBarStatus');
+
+    if (dirty) {
+      const msg = `${state.pendingNew.length} new unsaved, ${state.modified.size} modified`;
+      dirtyBadge.textContent = `Unsaved: ${msg}`;
+      dirtyBadge.classList.remove('d-none');
+      saveBarStatus.textContent = `Pending changes (${msg}) — click SAVE DATA before FINAL SUBMIT.`;
+      discardBtn.classList.remove('d-none');
+    } else {
+      dirtyBadge.classList.add('d-none');
+      saveBarStatus.textContent = state.isEditable
+        ? 'All changes are synced with the database.'
+        : (state.submission && state.submission.reference_number
+            ? `Locked — ${state.submission.status} (Ref: ${state.submission.reference_number}).`
+            : 'Read-only mode (editing locked).');
+      discardBtn.classList.add('d-none');
+    }
+  }
+
+  function renderKpis(rows, cropSummary) {
+    const total = rows.length;
+    const remaining = Math.max(0, state.maxLimit - total);
+    const totalAcres = rows.reduce((acc, r) => acc + Number(r.cultivated_acres || 0), 0);
+    const damaged = rows.filter(r => r.crop_damage !== 'No Damage').length;
+
+    document.getElementById('sFarmers').textContent = `${total} / ${state.maxLimit}`;
+    document.getElementById('sSlotProgress').style.width = `${Math.min(100, (total / state.maxLimit) * 100)}%`;
+    document.getElementById('sRemaining').textContent = remaining;
+    document.getElementById('sAcres').textContent = formatAcres(totalAcres);
+    document.getElementById('sDamaged').textContent = damaged;
+    document.getElementById('sCropsCount').textContent = cropSummary.length;
+    document.getElementById('sStatus').textContent = (state.submission && state.submission.status) || 'Not Started';
+  }
+
+  function getFilteredRows(allRows) {
+    const q = collapseSpaces(document.getElementById('searchInput').value).toLowerCase();
+    const cropFilter = document.getElementById('filterCrop').value;
+    const dmgFilter = document.getElementById('filterDamage').value;
+
+    return allRows.filter(r => {
+      if (cropFilter && r.crop_name !== cropFilter) return false;
+      if (dmgFilter && r.crop_damage !== dmgFilter) return false;
+      if (q) {
+        const hay = `${r.farmer_name} ${r.mobile_number} ${r.village_name} ${r.crop_name} ${r.remarks || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderPagination(totalItems, totalPages) {
+    const info = document.getElementById('pageInfo');
+    const bar = document.getElementById('paginationBar');
+    bar.textContent = '';
+
+    if (totalItems === 0) {
+      info.textContent = 'No matching records';
+      return;
+    }
+
+    const start = (state.page - 1) * state.pageSize + 1;
+    const end = Math.min(totalItems, state.page * state.pageSize);
+    info.textContent = `Showing ${start}–${end} of ${totalItems} (Page ${state.page} of ${totalPages})`;
+
+    if (totalPages <= 1) return;
+
+    function addBtn(label, page, disabled, active) {
+      const li = document.createElement('li');
+      li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'page-link';
+      btn.textContent = label;
+      if (!disabled && !active) {
+        btn.addEventListener('click', () => {
+          state.page = page;
+          renderAll();
+        });
+      }
+      li.appendChild(btn);
+      bar.appendChild(li);
+    }
+
+    addBtn('Prev', state.page - 1, state.page === 1, false);
+    const startPage = Math.max(1, state.page - 2);
+    const endPage = Math.min(totalPages, state.page + 2);
+    for (let p = startPage; p <= endPage; p++) {
+      addBtn(String(p), p, false, p === state.page);
+    }
+    addBtn('Next', state.page + 1, state.page === totalPages, false);
+  }
+
+  function renderTable(allRows) {
+    const filtered = getFilteredRows(allRows);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / state.pageSize));
+    if (state.page > totalPages) state.page = totalPages;
+
+    const startIdx = (state.page - 1) * state.pageSize;
+    const slice = filtered.slice(startIdx, startIdx + state.pageSize);
+
+    document.getElementById('tableCountLabel').textContent =
+      filtered.length === allRows.length
+        ? `${allRows.length} total record(s)`
+        : `${filtered.length} matching record(s) out of ${allRows.length}`;
+
+    const body = document.getElementById('farmersTableBody');
+    body.textContent = '';
+
+    if (!slice.length) {
+      const tr = document.createElement('tr');
+      const td = setElText(
+        'td',
+        allRows.length ? 'No records match your search/filter.' : 'No farmers registered yet. Use the form above to add records.',
+        'text-muted text-center py-4'
+      );
+      td.colSpan = 11;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      renderPagination(0, 1);
+      return;
+    }
+
+    slice.forEach((r, idx) => {
+      const tr = document.createElement('tr');
+      if (r.rowState === 'new') tr.className = 'row-new';
+      else if (r.rowState === 'modified') tr.className = 'row-modified';
+
+      tr.appendChild(setElText('td', startIdx + idx + 1, 'text-muted small'));
+      tr.appendChild(setElText('td', r.farmer_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', r.mobile_number, 'font-monospace small'));
+      tr.appendChild(setElText('td', r.village_name));
+      tr.appendChild(setElText('td', r.crop_name));
+      tr.appendChild(setElText('td', formatAcres(r.cultivated_acres), 'text-end fw-semibold'));
+
+      const tdDmg = document.createElement('td');
+      const badgeCls = DAMAGE_BADGES[r.crop_damage] || 'bg-light text-dark border';
+      tdDmg.appendChild(setElText('span', r.crop_damage, `badge ${badgeCls} rounded-pill`));
+      tr.appendChild(tdDmg);
+
+      tr.appendChild(setElText('td', formatPct(r.damage_percentage), 'text-end small'));
+      tr.appendChild(setElText('td', r.remarks || '-', 'small text-muted'));
+
+      const tdState = document.createElement('td');
+      if (r.rowState === 'new') tdState.appendChild(setElText('span', 'Unsaved', 'badge bg-warning text-dark'));
+      else if (r.rowState === 'modified') tdState.appendChild(setElText('span', 'Modified', 'badge bg-primary'));
+      else tdState.appendChild(setElText('span', 'Saved', 'badge bg-success-subtle text-success border border-success-subtle'));
+      tr.appendChild(tdState);
+
+      const tdAct = document.createElement('td');
+      tdAct.className = 'text-nowrap';
+
+      const editBtn = setElText('button', 'Edit', 'btn btn-sm btn-outline-success me-1');
+      editBtn.type = 'button';
+      editBtn.disabled = !state.isEditable;
+      editBtn.addEventListener('click', () => openEditModal(r));
+      tdAct.appendChild(editBtn);
+
+      const delBtn = setElText('button', 'Delete', 'btn btn-sm btn-outline-danger');
+      delBtn.type = 'button';
+      delBtn.disabled = !state.isEditable;
+      delBtn.addEventListener('click', () => handleDeleteRow(r));
+      tdAct.appendChild(delBtn);
+
+      tr.appendChild(tdAct);
+      body.appendChild(tr);
+    });
+
+    renderPagination(filtered.length, totalPages);
+  }
+
+  function renderCropSummary(cropSummary) {
+    const syncBadge = document.getElementById('summarySyncBadge');
+    if (isDirty()) {
+      syncBadge.textContent = 'Live preview (unsaved changes)';
+      syncBadge.className = 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1';
+    } else {
+      syncBadge.textContent = 'Synced with database';
+      syncBadge.className = 'badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1';
+    }
+
+    const body = document.getElementById('sCropBody');
+    const foot = document.getElementById('sCropFoot');
+    body.textContent = '';
+    foot.textContent = '';
+
+    if (!cropSummary.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No farmers registered yet.', 'text-muted text-center py-3');
+      td.colSpan = 5;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      foot.classList.add('d-none');
+      return;
+    }
+
+    const grandFarmers = cropSummary.reduce((a, c) => a + c.farmer_count, 0);
+    const grandAcres = cropSummary.reduce((a, c) => a + Number(c.total_acres || 0), 0);
+    const grandDamaged = cropSummary.reduce((a, c) => a + c.damaged_farmers, 0);
+
+    cropSummary.forEach(c => {
+      const share = grandAcres > 0 ? ((Number(c.total_acres) / grandAcres) * 100).toFixed(1) + '%' : '0.0%';
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', c.crop_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', c.farmer_count, 'text-end'));
+      tr.appendChild(setElText('td', formatAcres(c.total_acres), 'text-end'));
+      tr.appendChild(setElText('td', share, 'text-end text-muted'));
+      tr.appendChild(setElText('td', c.damaged_farmers, 'text-end'));
+      body.appendChild(tr);
+    });
+
+    const ftr = document.createElement('tr');
+    ftr.appendChild(setElText('td', 'Total'));
+    ftr.appendChild(setElText('td', grandFarmers, 'text-end'));
+    ftr.appendChild(setElText('td', formatAcres(grandAcres), 'text-end'));
+    ftr.appendChild(setElText('td', '100.0%', 'text-end'));
+    ftr.appendChild(setElText('td', grandDamaged, 'text-end'));
+    foot.appendChild(ftr);
+    foot.classList.remove('d-none');
+  }
+
+  function renderCharts(cropSummary, damageSummary) {
+    if (typeof Chart === 'undefined') return;
+
+    const cropCanvas = document.getElementById('cropAcresChart');
+    const cropEmpty = document.getElementById('cropAcresEmpty');
+    if (!cropSummary.length) {
+      if (state.cropChart) { state.cropChart.destroy(); state.cropChart = null; }
+      cropCanvas.classList.add('d-none');
+      cropEmpty.classList.remove('d-none');
+    } else {
+      cropCanvas.classList.remove('d-none');
+      cropEmpty.classList.add('d-none');
+      const labels = cropSummary.map(c => c.crop_name);
+      const values = cropSummary.map(c => Number(Number(c.total_acres).toFixed(2)));
+      if (state.cropChart) state.cropChart.destroy();
+      state.cropChart = new Chart(cropCanvas, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Cultivated Acres',
+            data: values,
+            backgroundColor: '#1b7f3b',
+            borderRadius: 6,
+            maxBarThickness: 46,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: 'Acres' } },
+          },
+        },
+      });
+    }
+
+    const dmgCanvas = document.getElementById('damageDistChart');
+    const dmgEmpty = document.getElementById('damageDistEmpty');
+    const nonZeroDmg = damageSummary.filter(d => d.farmer_count > 0);
+    if (!nonZeroDmg.length) {
+      if (state.damageChart) { state.damageChart.destroy(); state.damageChart = null; }
+      dmgCanvas.classList.add('d-none');
+      dmgEmpty.classList.remove('d-none');
+    } else {
+      dmgCanvas.classList.remove('d-none');
+      dmgEmpty.classList.add('d-none');
+      if (state.damageChart) state.damageChart.destroy();
+      state.damageChart = new Chart(dmgCanvas, {
+        type: 'doughnut',
+        data: {
+          labels: nonZeroDmg.map(d => d.crop_damage),
+          datasets: [{
+            data: nonZeroDmg.map(d => d.farmer_count),
+            backgroundColor: nonZeroDmg.map(d => DAMAGE_COLORS[d.crop_damage] || '#6b7280'),
+            borderWidth: 2,
+            borderColor: '#fff',
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, padding: 10 } },
+          },
+        },
+      });
+    }
+  }
+
+  function renderAll() {
+    const allRows = getCombinedRows();
+    const summaries = isDirty()
+      ? computeLiveSummaries(allRows)
+      : { cropSummary: state.serverCropSummary, damageSummary: state.serverDamageSummary };
+
+    updateCropFilterOptions(allRows);
+    renderHeaderAndLocks();
+    renderKpis(allRows, summaries.cropSummary);
+    renderTable(allRows);
+    renderCropSummary(summaries.cropSummary);
+    renderCharts(summaries.cropSummary, summaries.damageSummary);
+  }
+
+  function clearAddForm() {
+    document.getElementById('addFarmerForm').reset();
+    document.getElementById('fDamage').value = '';
+    document.getElementById('fDamagePct').value = '';
+    document.getElementById('formAlert').classList.add('d-none');
+    document.getElementById('fName').focus();
+  }
+
+  function checkMaxSlotsBeforeAdd() {
+    const count = state.savedRows.length + state.pendingNew.length;
+    if (count >= state.maxLimit) {
+      showToast('formAlert', `Maximum limit of ${state.maxLimit} farmers per Sachivalayam has been reached.`, 'danger');
+      return false;
+    }
+    return true;
+  }
+
+  // ADD TO DRAFT TABLE (unsaved locally until SAVE DATA)
+  document.getElementById('addFarmerForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!state.isEditable) return;
+    if (!checkMaxSlotsBeforeAdd()) return;
+
+    const check = validateFormFields('f', null);
+    if (check.error) {
+      showToast('formAlert', check.error, 'danger');
+      return;
+    }
+    const tempKey = 'tmp:' + (state.tempCounter++);
+    state.pendingNew.push(Object.assign({ tempKey }, check.data));
+    clearAddForm();
+    showToast('staffAlert', `Added '${check.data.farmer_name}' to draft table. Click SAVE DATA to store in database.`, 'info');
+    state.page = Math.max(1, Math.ceil(getFilteredRows(getCombinedRows()).length / state.pageSize));
+    renderAll();
+  });
+
+  // SAVE FARMER IMMEDIATELY (direct POST)
+  document.getElementById('saveOneBtn').addEventListener('click', async () => {
+    if (!state.isEditable) return;
+    if (!checkMaxSlotsBeforeAdd()) return;
+
+    const check = validateFormFields('f', null);
+    if (check.error) {
+      showToast('formAlert', check.error, 'danger');
+      return;
+    }
+    const btn = document.getElementById('saveOneBtn');
+    btn.disabled = true;
+    try {
+      const res = await govFetch('/api/inspection/staff/farmers', {
+        method: 'POST',
+        body: JSON.stringify(toApiPayload(check.data)),
+      });
+      clearAddForm();
+      applyServerData(res, { preservePending: true });
+      showToast('staffAlert', `Saved '${res.farmer.farmer_name}' (${res.farmer.crop_name}) directly to database.`, 'success');
+    } catch (err) {
+      showToast('formAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = !state.isEditable;
+    }
+  });
+
+  // EDIT MODAL
+  function openEditModal(row) {
+    document.getElementById('editAlert').classList.add('d-none');
+    document.getElementById('eRowKey').value = row.rowKey;
+    document.getElementById('eRowSaved').value = row.rowState === 'new' ? '0' : String(row.id);
+    document.getElementById('eName').value = row.farmer_name;
+    document.getElementById('eMobile').value = row.mobile_number;
+    document.getElementById('eVillage').value = row.village_name;
+    document.getElementById('eCrop').value = row.crop_name;
+    document.getElementById('eAcres').value = Number(row.cultivated_acres);
+    document.getElementById('eDamage').value =
+      row.damage_unassessed || (row.crop_damage === 'No Damage' && row.damage_percentage === null)
+        ? ''
+        : row.crop_damage;
+    document.getElementById('eDamagePct').value = row.damage_percentage === null || row.damage_percentage === undefined ? '' : Number(row.damage_percentage);
+    document.getElementById('eRemarks').value = row.remarks || '';
+    editModal.show();
+  }
+
+  document.getElementById('editApplyDraftBtn').addEventListener('click', () => {
+    if (!state.isEditable) return;
+    const rowKey = document.getElementById('eRowKey').value;
+    const savedId = Number(document.getElementById('eRowSaved').value);
+    const check = validateFormFields('e', rowKey);
+    if (check.error) {
+      showToast('editAlert', check.error, 'danger');
+      return;
+    }
+    if (savedId === 0) {
+      const idx = state.pendingNew.findIndex(p => p.tempKey === rowKey);
+      if (idx !== -1) state.pendingNew[idx] = Object.assign({ tempKey: rowKey }, check.data);
+    } else {
+      state.modified.set(savedId, check.data);
+    }
+    editModal.hide();
+    showToast('staffAlert', `Staged edit for '${check.data.farmer_name}'. Click SAVE DATA to store in database.`, 'info');
+    renderAll();
+  });
+
+  document.getElementById('editSaveNowBtn').addEventListener('click', async () => {
+    if (!state.isEditable) return;
+    const rowKey = document.getElementById('eRowKey').value;
+    const savedId = Number(document.getElementById('eRowSaved').value);
+    const check = validateFormFields('e', rowKey);
+    if (check.error) {
+      showToast('editAlert', check.error, 'danger');
+      return;
+    }
+    const btn = document.getElementById('editSaveNowBtn');
+    btn.disabled = true;
+    try {
+      if (savedId === 0) {
+        const res = await govFetch('/api/inspection/staff/farmers', {
+          method: 'POST',
+          body: JSON.stringify(toApiPayload(check.data)),
+        });
+        applyServerData(res, { preservePending: true, savedTempKey: rowKey });
+        showToast('staffAlert', `Saved '${res.farmer.farmer_name}' to database.`, 'success');
+      } else {
+        const res = await govFetch(`/api/inspection/staff/farmers/${savedId}`, {
+          method: 'PUT',
+          body: JSON.stringify(toApiPayload(check.data)),
+        });
+        applyServerData(res, { preservePending: true, removedId: savedId });
+        showToast('staffAlert', `Updated '${res.farmer.farmer_name}' in database.`, 'success');
+      }
+      editModal.hide();
+    } catch (err) {
+      showToast('editAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // DELETE ROW
+  async function handleDeleteRow(row) {
+    if (!state.isEditable) return;
+    if (row.rowState === 'new') {
+      state.pendingNew = state.pendingNew.filter(p => p.tempKey !== row.rowKey);
+      showToast('staffAlert', `Removed unsaved draft row for '${row.farmer_name}'.`, 'info');
+      renderAll();
+      return;
+    }
+    if (!confirm(`Delete farmer record '${row.farmer_name}' (${row.crop_name}) permanently from the database?`)) return;
+    try {
+      const res = await govFetch(`/api/inspection/staff/farmers/${row.id}`, { method: 'DELETE' });
+      applyServerData(res, { preservePending: true, removedId: row.id });
+      showToast('staffAlert', `Deleted '${row.farmer_name}' from database.`, 'warning');
+    } catch (err) {
+      showToast('staffAlert', err.message, 'danger');
+    }
+  }
+
+  // SAVE DATA (atomic batch upsert)
+  document.getElementById('saveDataBtn').addEventListener('click', async () => {
+    if (!state.isEditable) return;
+    const rows = [];
+    for (const [id, vals] of state.modified.entries()) {
+      rows.push(toApiPayload(Object.assign({ id }, vals), true));
+    }
+    for (const p of state.pendingNew) {
+      rows.push(toApiPayload(p, false));
+    }
+    if (!rows.length) {
+      showToast('staffAlert', 'All records are already saved in the database.', 'info');
+      return;
+    }
+
+    const btn = document.getElementById('saveDataBtn');
+    const spinner = document.getElementById('saveSpinner');
+    btn.disabled = true;
+    spinner.classList.remove('d-none');
+    try {
+      const res = await govFetch('/api/inspection/staff/save-draft', {
+        method: 'POST',
+        body: JSON.stringify({ rows }),
+      });
+      applyServerData(res, { preservePending: false });
+      showToast(
+        'staffAlert',
+        `Saved successfully! Added ${res.inserted_count} new and updated ${res.updated_count} record(s).`,
+        'success'
+      );
+    } catch (err) {
+      showToast('staffAlert', err.message, 'danger');
+    } finally {
+      spinner.classList.add('d-none');
+      btn.disabled = !state.isEditable;
+    }
+  });
+
+  // DISCARD UNSAVED
+  document.getElementById('discardBtn').addEventListener('click', () => {
+    if (!confirm('Discard all unsaved new rows and staged edits? Saved database records will stay untouched.')) return;
+    state.pendingNew = [];
+    state.modified.clear();
+    showToast('staffAlert', 'Unsaved draft changes discarded.', 'info');
+    renderAll();
+  });
+
+  // FILTERS & PAGINATION
+  document.getElementById('searchInput').addEventListener('input', () => { state.page = 1; renderTable(getCombinedRows()); });
+  document.getElementById('filterCrop').addEventListener('change', () => { state.page = 1; renderTable(getCombinedRows()); });
+  document.getElementById('filterDamage').addEventListener('change', () => { state.page = 1; renderTable(getCombinedRows()); });
+  document.getElementById('pageSizeSelect').addEventListener('change', (e) => {
+    state.pageSize = Number(e.target.value) || 50;
+    state.page = 1;
+    renderTable(getCombinedRows());
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (isDirty()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  // FINAL SUBMIT (Stage 8)
+  document.getElementById('finalSubmitBtn').addEventListener('click', () => {
+    if (!state.isEditable) return;
+    if (isDirty()) {
+      showToast('staffAlert', 'You have unsaved or modified rows. Click SAVE DATA first before Final Submit.', 'warning');
+      return;
+    }
+    if (!state.savedRows.length) {
+      showToast('staffAlert', 'Add and save at least 1 farmer record before Final Submit.', 'warning');
+      return;
+    }
+    const totalAcres = state.savedRows.reduce((acc, r) => acc + Number(r.cultivated_acres || 0), 0);
+    const cropsSet = new Set(state.savedRows.map(r => r.crop_name.toLowerCase()));
+    const damagedCount = state.savedRows.filter(r => r.crop_damage !== 'No Damage').length;
+
+    document.getElementById('subSumFarmers').textContent = state.savedRows.length;
+    document.getElementById('subSumAcres').textContent = formatAcres(totalAcres);
+    document.getElementById('subSumCrops').textContent = cropsSet.size;
+    document.getElementById('subSumDamaged').textContent = damagedCount;
+    document.getElementById('submitModalAlert').classList.add('d-none');
+    document.getElementById('confirmLockCheck').checked = false;
+    document.getElementById('confirmFinalSubmitBtn').disabled = true;
+    submitModal.show();
+  });
+
+  document.getElementById('confirmLockCheck').addEventListener('change', (e) => {
+    document.getElementById('confirmFinalSubmitBtn').disabled = !e.target.checked;
+  });
+
+  document.getElementById('confirmFinalSubmitBtn').addEventListener('click', async () => {
+    if (!document.getElementById('confirmLockCheck').checked) return;
+    const btn = document.getElementById('confirmFinalSubmitBtn');
+    const spinner = document.getElementById('submitSpinner');
+    btn.disabled = true;
+    spinner.classList.remove('d-none');
+    try {
+      const res = await govFetch('/api/inspection/staff/submit', {
+        method: 'POST',
+        body: '{}',
+      });
+      submitModal.hide();
+      applyServerData(res, { preservePending: false });
+      showToast(
+        'staffAlert',
+        `Submitted and locked successfully! Official Reference Number: ${res.reference_number}`,
+        'success'
+      );
+    } catch (err) {
+      showToast('submitModalAlert', err.message, 'danger');
+    } finally {
+      spinner.classList.add('d-none');
+      btn.disabled = !document.getElementById('confirmLockCheck').checked;
+    }
+  });
+
+  // INITIAL LOAD
+  (async () => {
+    try {
+      const data = await govFetch('/api/inspection/staff/farmers');
+      applyServerData(data, { preservePending: false });
+    } catch (err) {
+      showToast('staffAlert', err.message, 'danger');
+      document.getElementById('farmersTableBody').textContent = '';
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'Failed to load farmer records.', 'text-danger text-center py-4');
+      td.colSpan = 11;
+      tr.appendChild(td);
+      document.getElementById('farmersTableBody').appendChild(tr);
+    }
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,931 @@
+{% extends "inspection/base_gov.html" %}
+{% block title %}Super Admin Dashboard - AgriSmart AI{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-4 gap-2">
+  <div>
+    <h3 class="fw-bold mb-1" style="color:#14532d;">Super Admin Dashboard</h3>
+    <p class="text-muted small mb-0">Statewide monitoring, deadlines &amp; account management for Andhra Pradesh &amp; Telangana</p>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <span id="deadlineBadge" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2">
+      Loading period...
+    </span>
+    <a id="topExportCsvBtn" href="/api/inspection/export/csv" class="btn btn-sm btn-outline-success rounded-pill px-3">
+      <i class="bi bi-download me-1"></i>Export Statewide CSV
+    </a>
+    <button type="button" id="saRefreshBtn" class="btn btn-sm btn-gov rounded-pill px-3">
+      <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+    </button>
+  </div>
+</div>
+
+<div id="adminAlert" class="alert d-none mb-3"></div>
+
+<!-- KPI CARDS -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Total Registered Farmers</div>
+      <div id="kpiFarmers" class="kpi-val mt-1">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Total Cultivated Acres</div>
+      <div id="kpiAcres" class="kpi-val mt-1">0.00</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">District Admins</div>
+      <div id="kpiDistAdmins" class="kpi-val mt-1">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Sachivalayam Staff</div>
+      <div id="kpiStaff" class="kpi-val mt-1">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov p-3">
+      <div class="small text-muted">States</div>
+      <div id="kpiStates" class="fw-bold fs-4">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov p-3">
+      <div class="small text-muted">Districts</div>
+      <div id="kpiDistricts" class="fw-bold fs-4">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov p-3">
+      <div class="small text-muted">Mandals</div>
+      <div id="kpiMandals" class="fw-bold fs-4">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov p-3">
+      <div class="small text-muted">Sachivalayams</div>
+      <div id="kpiSachivalayams" class="fw-bold fs-4">0</div>
+    </div>
+  </div>
+</div>
+
+<!-- SUBMISSION STATUS BREAKDOWN -->
+<div class="card-gov p-3 px-4 mb-4">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="fw-bold small" style="color:#14532d;">
+      <i class="bi bi-clipboard2-data me-1 text-success"></i>Submission Status Breakdown
+    </div>
+    <div id="subStatusPills" class="d-flex flex-wrap gap-2">
+      <span class="badge bg-light text-muted border rounded-pill px-3 py-1">Loading...</span>
+    </div>
+  </div>
+</div>
+
+<!-- DEADLINE MANAGER (STAGE 8) -->
+<div class="card-gov p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h5 class="fw-bold mb-0" style="color:#14532d;">
+      <i class="bi bi-calendar-event me-2 text-success"></i>Inspection Deadline Manager
+    </h5>
+    <span class="small text-muted">Times entered below use your local browser time and are stored in UTC</span>
+  </div>
+
+  <div id="deadlineAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+
+  <form id="deadlineForm" class="row g-3 mb-4 p-3 rounded-3 border bg-light-subtle">
+    <input type="hidden" id="dlId">
+    <div class="col-12 d-flex justify-content-between align-items-center">
+      <span id="dlFormTitle" class="fw-semibold small text-success">Create New Inspection Period</span>
+      <button type="button" id="dlCancelEditBtn" class="btn btn-sm btn-link text-muted text-decoration-none p-0 d-none">
+        Cancel Edit
+      </button>
+    </div>
+    <div class="col-md-4">
+      <label for="dlPeriodName" class="form-label small fw-semibold mb-1">Period Name *</label>
+      <input type="text" id="dlPeriodName" class="form-control rounded-3" placeholder="e.g. Rabi 2026–27 Field Survey" minlength="3" maxlength="120" required>
+    </div>
+    <div class="col-md-2">
+      <label for="dlState" class="form-label small fw-semibold mb-1">State Scope</label>
+      <select id="dlState" class="form-select rounded-3">
+        <option value="">All States</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label for="dlStartAt" class="form-label small fw-semibold mb-1">Opens At *</label>
+      <input type="datetime-local" id="dlStartAt" class="form-control rounded-3" required>
+    </div>
+    <div class="col-md-3">
+      <label for="dlDeadlineAt" class="form-label small fw-semibold mb-1">Deadline At *</label>
+      <input type="datetime-local" id="dlDeadlineAt" class="form-control rounded-3" required>
+    </div>
+    <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" id="dlIsOpen" checked>
+        <label class="form-check-label small fw-semibold" for="dlIsOpen">Entry Window Open</label>
+      </div>
+      <button type="submit" id="dlSaveBtn" class="btn btn-gov px-4">
+        <i class="bi bi-save2 me-1"></i>Save Deadline
+      </button>
+    </div>
+  </form>
+
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Period</th>
+          <th>Scope</th>
+          <th>Opens</th>
+          <th>Deadline</th>
+          <th>Window Status</th>
+          <th>Updated</th>
+          <th class="text-nowrap">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="deadlinesBody">
+        <tr><td colspan="7" class="text-muted text-center py-3">Loading deadlines...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ALL SUBMISSIONS TABLE (STAGE 8) -->
+<div class="card-gov p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <h5 class="fw-bold mb-0" style="color:#14532d;">
+        <i class="bi bi-file-earmark-check me-2 text-success"></i>All Sachivalayam Submissions
+      </h5>
+      <div id="subCountLabel" class="small text-muted mt-1">Loading submissions...</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <select id="subFilterState" class="form-select form-select-sm rounded-3" style="width:165px;">
+        <option value="">All States</option>
+      </select>
+      <select id="subFilterStatus" class="form-select form-select-sm rounded-3" style="width:195px;">
+        <option value="">All Statuses</option>
+        <option value="Draft">Draft</option>
+        <option value="Submitted">Submitted</option>
+        <option value="Under Review">Under Review</option>
+        <option value="Returned for Correction">Returned for Correction</option>
+        <option value="Approved">Approved</option>
+        <option value="Locked">Locked</option>
+      </select>
+      <a id="subExportCsvBtn" href="/api/inspection/export/csv" class="btn btn-sm btn-outline-success rounded-3 px-3 text-nowrap">
+        <i class="bi bi-download me-1"></i>Export Filtered CSV
+      </a>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Period</th>
+          <th>Sachivalayam / Location</th>
+          <th>Staff</th>
+          <th>Reference No.</th>
+          <th class="text-end">Farmers</th>
+          <th class="text-end">Acres</th>
+          <th class="text-end">Damaged</th>
+          <th>Status</th>
+          <th>Submitted</th>
+          <th>Reviewer</th>
+          <th class="text-nowrap">Export</th>
+        </tr>
+      </thead>
+      <tbody id="submissionsBody">
+        <tr><td colspan="11" class="text-muted text-center py-3">Loading submissions...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- STATEWIDE CROP SUMMARY -->
+<div class="card-gov p-4 mb-4">
+  <h5 class="fw-bold mb-3" style="color:#14532d;">
+    <i class="bi bi-calculator me-2 text-success"></i>Statewide Crop-wise Summary
+  </h5>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Crop Name</th>
+          <th class="text-end">Farmers</th>
+          <th class="text-end">Total Acres</th>
+          <th class="text-end">Damaged Farmers</th>
+        </tr>
+      </thead>
+      <tbody id="saCropBody">
+        <tr><td colspan="4" class="text-muted text-center py-3">No crop registrations yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- CREATE ACCOUNT FORM -->
+<div class="card-gov p-4 mb-4">
+  <h5 class="fw-bold mb-3" style="color:#14532d;">
+    <i class="bi bi-person-plus me-2 text-success"></i>Create District Admin or Sachivalayam Staff Account
+  </h5>
+
+  <div id="issuedIdBox" class="alert alert-warning border-warning d-none">
+    <div class="fw-bold mb-1">Copy this Staff ID now (shown only once):</div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <code id="issuedIdText" class="fs-5 fw-bold text-dark bg-white px-3 py-1 rounded border"></code>
+      <button type="button" id="copyStaffIdBtn" class="btn btn-sm btn-dark">Copy Staff ID</button>
+    </div>
+  </div>
+
+  <form id="createAccountForm" class="row g-3">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Role</label>
+      <select id="accRole" class="form-select rounded-3" required>
+        <option value="sachivalayam_staff">Sachivalayam Staff</option>
+        <option value="district_admin">District Admin</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Full Name</label>
+      <input type="text" id="accName" class="form-control rounded-3" required minlength="2" maxlength="120">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Official Email</label>
+      <input type="email" id="accEmail" class="form-control rounded-3" required>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Mobile (Optional)</label>
+      <input type="tel" id="accPhone" class="form-control rounded-3" placeholder="10-digit mobile">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Temporary Password (8+ chars)</label>
+      <input type="password" id="accPassword" class="form-control rounded-3" required minlength="8" maxlength="72">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">State</label>
+      <select id="locState" class="form-select rounded-3" required><option value="">Select</option></select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">District</label>
+      <select id="locDistrict" class="form-select rounded-3" required><option value="">Select</option></select>
+    </div>
+    <div class="col-md-2 staff-only">
+      <label class="form-label small fw-semibold">Mandal</label>
+      <select id="locMandal" class="form-select rounded-3"><option value="">Select</option></select>
+    </div>
+    <div class="col-md-3 staff-only">
+      <label class="form-label small fw-semibold">Sachivalayam</label>
+      <select id="locSachivalayam" class="form-select rounded-3"><option value="">Select</option></select>
+    </div>
+    <div class="col-12">
+      <button type="submit" id="createAccBtn" class="btn btn-gov px-4 py-2">
+        <i class="bi bi-check2-circle me-1"></i>Create &amp; Assign Account
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- ACCOUNTS TABLE -->
+<div class="card-gov p-4 mb-4">
+  <h5 class="fw-bold mb-3" style="color:#14532d;">Government Accounts &amp; Staff IDs</h5>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Role</th>
+          <th>Assigned Location</th>
+          <th>Staff ID</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="accountsBody">
+        <tr><td colspan="7" class="text-muted text-center py-3">Loading accounts...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- AUDIT LOGS -->
+<div class="card-gov p-4">
+  <h5 class="fw-bold mb-3" style="color:#14532d;">Recent Security &amp; Activity Logs</h5>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Action</th>
+          <th>Actor</th>
+          <th>Role</th>
+          <th>IP</th>
+        </tr>
+      </thead>
+      <tbody id="auditBody">
+        <tr><td colspan="5" class="text-muted text-center py-3">Loading logs...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const STATUS_ORDER = [
+    'Draft',
+    'Submitted',
+    'Under Review',
+    'Returned for Correction',
+    'Approved',
+    'Locked',
+  ];
+  const STATUS_BADGES = {
+    'Draft': 'bg-secondary-subtle text-secondary border border-secondary-subtle',
+    'Submitted': 'bg-primary-subtle text-primary border border-primary-subtle',
+    'Under Review': 'bg-info-subtle text-info-emphasis border border-info-subtle',
+    'Returned for Correction': 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+    'Approved': 'bg-success-subtle text-success border border-success-subtle',
+    'Locked': 'bg-dark text-white',
+  };
+
+  const accRole = document.getElementById('accRole');
+  const locState = document.getElementById('locState');
+  const locDistrict = document.getElementById('locDistrict');
+  const locMandal = document.getElementById('locMandal');
+  const locSachivalayam = document.getElementById('locSachivalayam');
+  const dlState = document.getElementById('dlState');
+  const subFilterState = document.getElementById('subFilterState');
+  const subFilterStatus = document.getElementById('subFilterStatus');
+
+  function formatAcres(val) {
+    return Number(val || 0).toFixed(2);
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString();
+  }
+
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function toLocalDatetimeInput(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function resetDeadlineForm() {
+    document.getElementById('dlId').value = '';
+    document.getElementById('dlPeriodName').value = '';
+    dlState.value = '';
+    const now = new Date();
+    const startDefault = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
+    const endDefault = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30, 23, 59);
+    document.getElementById('dlStartAt').value = toLocalDatetimeInput(startDefault.toISOString());
+    document.getElementById('dlDeadlineAt').value = toLocalDatetimeInput(endDefault.toISOString());
+    document.getElementById('dlIsOpen').checked = true;
+    document.getElementById('dlFormTitle').textContent = 'Create New Inspection Period';
+    document.getElementById('dlSaveBtn').textContent = 'Save Deadline';
+    document.getElementById('dlCancelEditBtn').classList.add('d-none');
+  }
+
+  function populateEditDeadline(item) {
+    document.getElementById('dlId').value = String(item.id);
+    document.getElementById('dlPeriodName').value = item.period_name || '';
+    dlState.value = item.state_id == null ? '' : String(item.state_id);
+    document.getElementById('dlStartAt').value = toLocalDatetimeInput(item.start_at);
+    document.getElementById('dlDeadlineAt').value = toLocalDatetimeInput(item.deadline_at);
+    document.getElementById('dlIsOpen').checked = Boolean(item.is_open);
+    document.getElementById('dlFormTitle').textContent = `Editing Deadline #${item.id}: ${item.period_name}`;
+    document.getElementById('dlSaveBtn').textContent = 'Update Deadline';
+    document.getElementById('dlCancelEditBtn').classList.remove('d-none');
+    document.getElementById('dlPeriodName').focus();
+  }
+
+  function syncRoleFields() {
+    const isStaff = accRole.value === 'sachivalayam_staff';
+    document.querySelectorAll('.staff-only').forEach(el => el.classList.toggle('d-none', !isStaff));
+    locMandal.required = isStaff;
+    locSachivalayam.required = isStaff;
+  }
+  accRole.addEventListener('change', syncRoleFields);
+  syncRoleFields();
+
+  function fillSelect(sel, items, placeholder) {
+    sel.textContent = '';
+    const opt0 = document.createElement('option');
+    opt0.value = '';
+    opt0.textContent = placeholder;
+    sel.appendChild(opt0);
+    items.forEach(item => {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.name;
+      sel.appendChild(opt);
+    });
+  }
+
+  async function loadLocations(level, parentId, target, placeholder) {
+    const qs = parentId
+      ? `?level=${encodeURIComponent(level)}&parent_id=${encodeURIComponent(parentId)}`
+      : `?level=${encodeURIComponent(level)}`;
+    const res = await govFetch('/api/inspection/locations' + qs);
+    fillSelect(target, res.items || [], placeholder);
+    return res.items || [];
+  }
+
+  locState.addEventListener('change', async () => {
+    fillSelect(locDistrict, [], 'Select');
+    fillSelect(locMandal, [], 'Select');
+    fillSelect(locSachivalayam, [], 'Select');
+    if (locState.value) await loadLocations('district', locState.value, locDistrict, 'Select district');
+  });
+
+  locDistrict.addEventListener('change', async () => {
+    fillSelect(locMandal, [], 'Select');
+    fillSelect(locSachivalayam, [], 'Select');
+    if (locDistrict.value) await loadLocations('mandal', locDistrict.value, locMandal, 'Select mandal');
+  });
+
+  locMandal.addEventListener('change', async () => {
+    fillSelect(locSachivalayam, [], 'Select');
+    if (locMandal.value) await loadLocations('sachivalayam', locMandal.value, locSachivalayam, 'Select Sachivalayam');
+  });
+
+  function renderStatusPills(counts) {
+    const wrap = document.getElementById('subStatusPills');
+    wrap.textContent = '';
+    STATUS_ORDER.forEach(st => {
+      const n = Number((counts && counts[st]) || 0);
+      const cls = STATUS_BADGES[st] || 'bg-light text-dark border';
+      const pill = setElText('span', `${st}: ${n}`, `badge ${cls} rounded-pill px-3 py-1`);
+      wrap.appendChild(pill);
+    });
+  }
+
+  function renderCropSummary(items) {
+    const body = document.getElementById('saCropBody');
+    body.textContent = '';
+    if (!items || !items.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No crop registrations yet.', 'text-muted text-center py-3');
+      td.colSpan = 4;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    items.forEach(c => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', c.crop_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', c.farmer_count, 'text-end'));
+      tr.appendChild(setElText('td', formatAcres(c.total_acres), 'text-end'));
+      tr.appendChild(setElText('td', c.damaged_farmers, 'text-end'));
+      body.appendChild(tr);
+    });
+  }
+
+  function renderDeadlines(items) {
+    const body = document.getElementById('deadlinesBody');
+    body.textContent = '';
+    if (!items.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No inspection deadlines configured yet.', 'text-muted text-center py-3');
+      td.colSpan = 7;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    items.forEach(d => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', d.period_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', d.state_name || 'All States', 'small'));
+      tr.appendChild(setElText('td', formatDate(d.start_at), 'small text-nowrap'));
+      tr.appendChild(setElText('td', formatDate(d.deadline_at), 'small text-nowrap'));
+
+      const tdSt = document.createElement('td');
+      if (!d.is_open) {
+        tdSt.appendChild(setElText('span', 'Closed (Manual)', 'badge bg-secondary'));
+      } else if (d.is_expired) {
+        tdSt.appendChild(setElText('span', 'Expired', 'badge bg-danger'));
+      } else {
+        tdSt.appendChild(setElText('span', `Open • ${d.days_remaining}d left`, 'badge bg-success'));
+      }
+      tr.appendChild(tdSt);
+
+      tr.appendChild(setElText('td', formatDate(d.updated_at), 'small text-muted text-nowrap'));
+
+      const tdAct = document.createElement('td');
+      tdAct.className = 'text-nowrap';
+
+      const editBtn = setElText('button', 'Edit', 'btn btn-sm btn-outline-success me-1');
+      editBtn.type = 'button';
+      editBtn.addEventListener('click', () => populateEditDeadline(d));
+      tdAct.appendChild(editBtn);
+
+      const togBtn = setElText(
+        'button',
+        d.is_open ? 'Close' : 'Reopen',
+        d.is_open ? 'btn btn-sm btn-outline-warning' : 'btn btn-sm btn-outline-primary'
+      );
+      togBtn.type = 'button';
+      togBtn.addEventListener('click', () => toggleDeadlineOpen(d));
+      tdAct.appendChild(togBtn);
+
+      tr.appendChild(tdAct);
+      body.appendChild(tr);
+    });
+  }
+
+  function syncSubExportLink() {
+    const params = new URLSearchParams();
+    if (subFilterState.value) params.set('state_id', subFilterState.value);
+    if (subFilterStatus.value) params.set('status', subFilterStatus.value);
+    const qs = params.toString();
+    document.getElementById('subExportCsvBtn').href = qs
+      ? '/api/inspection/export/csv?' + qs
+      : '/api/inspection/export/csv';
+  }
+
+  function renderSubmissions(items) {
+    document.getElementById('subCountLabel').textContent = `${items.length} submission(s) matching filters`;
+    const body = document.getElementById('submissionsBody');
+    body.textContent = '';
+
+    if (!items.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No submissions match the selected filters.', 'text-muted text-center py-3');
+      td.colSpan = 11;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+
+    items.forEach(s => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', s.period_name, 'small text-nowrap'));
+
+      const tdLoc = document.createElement('td');
+      tdLoc.appendChild(setElText('div', s.sachivalayam_name, 'fw-semibold small'));
+      tdLoc.appendChild(setElText('div', `${s.mandal_name}, ${s.district_name}, ${s.state_name}`, 'text-muted'));
+      tdLoc.lastChild.style.fontSize = '.75rem';
+      tr.appendChild(tdLoc);
+
+      tr.appendChild(setElText('td', s.staff_name || '-', 'small'));
+      tr.appendChild(setElText('td', s.reference_number || '-', 'font-monospace small text-nowrap'));
+      tr.appendChild(setElText('td', s.farmer_count || 0, 'text-end'));
+      tr.appendChild(setElText('td', formatAcres(s.total_acres), 'text-end fw-semibold'));
+      tr.appendChild(setElText('td', s.damaged_farmers || 0, 'text-end'));
+
+      const tdSt = document.createElement('td');
+      const badgeCls = STATUS_BADGES[s.status] || 'bg-light text-dark border';
+      tdSt.appendChild(setElText('span', s.status, `badge ${badgeCls} rounded-pill`));
+      if (s.review_remarks) {
+        const rm = setElText('div', s.review_remarks, 'text-muted mt-1');
+        rm.style.fontSize = '.72rem';
+        rm.style.maxWidth = '190px';
+        tdSt.appendChild(rm);
+      }
+      tr.appendChild(tdSt);
+
+      tr.appendChild(setElText('td', formatDate(s.submitted_at), 'small text-nowrap'));
+
+      const tdRev = document.createElement('td');
+      tdRev.className = 'small';
+      tdRev.appendChild(setElText('div', s.reviewer_name || '-'));
+      if (s.reviewed_at) {
+        const rd = setElText('div', formatDate(s.reviewed_at), 'text-muted');
+        rd.style.fontSize = '.72rem';
+        tdRev.appendChild(rd);
+      }
+      tr.appendChild(tdRev);
+
+      const tdExp = document.createElement('td');
+      const link = document.createElement('a');
+      link.href = '/api/inspection/export/csv?submission_id=' + encodeURIComponent(s.submission_id);
+      link.className = 'btn btn-sm btn-outline-success';
+      link.textContent = 'CSV';
+      tdExp.appendChild(link);
+      tr.appendChild(tdExp);
+
+      body.appendChild(tr);
+    });
+  }
+
+  function renderAccounts(accounts) {
+    const body = document.getElementById('accountsBody');
+    body.textContent = '';
+    if (!accounts.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No accounts yet.', 'text-muted text-center py-3');
+      td.colSpan = 7;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    accounts.forEach(a => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', a.full_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', a.email, 'small'));
+      tr.appendChild(setElText('td', a.role_name));
+      const locParts = [a.sachivalayam_name, a.district_name, a.state_name].filter(Boolean);
+      tr.appendChild(setElText('td', locParts.length ? locParts.join(', ') : 'All States', 'small'));
+      tr.appendChild(setElText('td', a.role_code === 'sachivalayam_staff' ? (a.active_staff_id_masked || 'Revoked / None') : '-', 'font-monospace small'));
+
+      const tdStatus = document.createElement('td');
+      tdStatus.appendChild(setElText('span', a.is_active ? 'Active' : 'Disabled', a.is_active ? 'badge bg-success' : 'badge bg-secondary'));
+      tr.appendChild(tdStatus);
+
+      const tdAct = document.createElement('td');
+      tdAct.className = 'text-nowrap';
+      if (a.role_code === 'sachivalayam_staff') {
+        const regenBtn = setElText('button', 'New ID', 'btn btn-sm btn-outline-success me-1');
+        regenBtn.type = 'button';
+        regenBtn.addEventListener('click', () => handleRegenerate(a.user_id));
+        tdAct.appendChild(regenBtn);
+
+        const revBtn = setElText('button', 'Revoke ID', 'btn btn-sm btn-outline-warning me-1');
+        revBtn.type = 'button';
+        revBtn.addEventListener('click', () => handleRevoke(a.user_id));
+        tdAct.appendChild(revBtn);
+      }
+      if (a.role_code !== 'super_admin') {
+        const togBtn = setElText('button', a.is_active ? 'Disable' : 'Enable', 'btn btn-sm btn-outline-danger');
+        togBtn.type = 'button';
+        togBtn.addEventListener('click', () => handleToggleStatus(a.user_id, !a.is_active));
+        tdAct.appendChild(togBtn);
+      }
+      tr.appendChild(tdAct);
+      body.appendChild(tr);
+    });
+  }
+
+  function renderAudit(logs) {
+    const body = document.getElementById('auditBody');
+    body.textContent = '';
+    if (!logs.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No activity logs yet.', 'text-muted text-center py-3');
+      td.colSpan = 5;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    logs.forEach(l => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', formatDate(l.created_at), 'small text-nowrap'));
+      tr.appendChild(setElText('td', l.action, 'font-monospace small'));
+      tr.appendChild(setElText('td', l.actor_email || 'anonymous', 'small'));
+      tr.appendChild(setElText('td', l.actor_role || '-', 'small'));
+      tr.appendChild(setElText('td', l.ip_address || '-', 'small'));
+      body.appendChild(tr);
+    });
+  }
+
+  async function refreshOverview() {
+    const data = await govFetch('/api/inspection/super-admin/overview');
+    const s = data.stats;
+    document.getElementById('kpiFarmers').textContent = s.total_farmers;
+    document.getElementById('kpiAcres').textContent = formatAcres(s.total_acres);
+    document.getElementById('kpiDistAdmins').textContent = s.district_admins_count;
+    document.getElementById('kpiStaff').textContent = s.staff_count;
+    document.getElementById('kpiStates').textContent = s.states_count;
+    document.getElementById('kpiDistricts').textContent = s.districts_count;
+    document.getElementById('kpiMandals').textContent = s.mandals_count;
+    document.getElementById('kpiSachivalayams').textContent = s.sachivalayams_count;
+
+    const dlBadge = document.getElementById('deadlineBadge');
+    if (data.deadline) {
+      dlBadge.textContent = `${data.deadline.period_name} • ${data.deadline.is_expired ? 'Closed' : data.deadline.days_remaining + ' day(s) left'}`;
+      dlBadge.className = data.deadline.is_expired
+        ? 'badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2'
+        : 'badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2';
+    } else {
+      dlBadge.textContent = 'No active deadline';
+      dlBadge.className = 'badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2';
+    }
+
+    renderStatusPills(data.submission_counts || {});
+    renderCropSummary(data.crop_summary || []);
+    renderAccounts(data.accounts || []);
+    renderAudit(data.audit_logs || []);
+  }
+
+  async function refreshDeadlines() {
+    const data = await govFetch('/api/inspection/super-admin/deadlines');
+    renderDeadlines(data.items || []);
+  }
+
+  async function refreshSubmissions() {
+    syncSubExportLink();
+    const params = new URLSearchParams();
+    if (subFilterState.value) params.set('state_id', subFilterState.value);
+    if (subFilterStatus.value) params.set('status', subFilterStatus.value);
+    const qs = params.toString();
+    const data = await govFetch('/api/inspection/super-admin/submissions' + (qs ? '?' + qs : ''));
+    renderSubmissions(data.items || []);
+  }
+
+  async function toggleDeadlineOpen(item) {
+    const targetOpen = !item.is_open;
+    const actionLabel = targetOpen ? 'reopen' : 'close';
+    if (!confirm(`Are you sure you want to ${actionLabel} '${item.period_name}' (${item.state_name})?`)) return;
+    try {
+      const res = await govFetch('/api/inspection/super-admin/deadlines', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: item.id,
+          period_name: item.period_name,
+          state_id: item.state_id,
+          start_at: item.start_at,
+          deadline_at: item.deadline_at,
+          is_open: targetOpen,
+        }),
+      });
+      renderDeadlines(res.items || []);
+      showToast('deadlineAlert', `Deadline '${item.period_name}' ${targetOpen ? 'reopened' : 'closed'}.`, 'success');
+      await refreshOverview();
+    } catch (err) {
+      showToast('deadlineAlert', err.message, 'danger');
+    }
+  }
+
+  document.getElementById('dlCancelEditBtn').addEventListener('click', () => {
+    document.getElementById('deadlineAlert').classList.add('d-none');
+    resetDeadlineForm();
+  });
+
+  document.getElementById('deadlineForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const periodName = document.getElementById('dlPeriodName').value.trim();
+    const startRaw = document.getElementById('dlStartAt').value;
+    const endRaw = document.getElementById('dlDeadlineAt').value;
+
+    if (periodName.length < 3 || periodName.length > 120) {
+      showToast('deadlineAlert', 'Period name must be between 3 and 120 characters.', 'danger');
+      return;
+    }
+    const startDate = new Date(startRaw);
+    const endDate = new Date(endRaw);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      showToast('deadlineAlert', 'Enter valid start and deadline dates.', 'danger');
+      return;
+    }
+    if (endDate <= startDate) {
+      showToast('deadlineAlert', 'Deadline date/time must be later than the opening date/time.', 'danger');
+      return;
+    }
+
+    const idVal = document.getElementById('dlId').value;
+    const payload = {
+      period_name: periodName,
+      state_id: dlState.value ? Number(dlState.value) : null,
+      start_at: startDate.toISOString(),
+      deadline_at: endDate.toISOString(),
+      is_open: document.getElementById('dlIsOpen').checked,
+    };
+    if (idVal) payload.id = Number(idVal);
+
+    const btn = document.getElementById('dlSaveBtn');
+    btn.disabled = true;
+    try {
+      const res = await govFetch('/api/inspection/super-admin/deadlines', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      renderDeadlines(res.items || []);
+      showToast('deadlineAlert', idVal ? 'Deadline updated successfully.' : 'New inspection deadline created.', 'success');
+      resetDeadlineForm();
+      await refreshOverview();
+    } catch (err) {
+      showToast('deadlineAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  subFilterState.addEventListener('change', () => {
+    refreshSubmissions().catch(err => showToast('adminAlert', err.message, 'danger'));
+  });
+  subFilterStatus.addEventListener('change', () => {
+    refreshSubmissions().catch(err => showToast('adminAlert', err.message, 'danger'));
+  });
+
+  document.getElementById('saRefreshBtn').addEventListener('click', async () => {
+    try {
+      await Promise.all([refreshOverview(), refreshDeadlines(), refreshSubmissions()]);
+      showToast('adminAlert', 'Dashboard refreshed.', 'info');
+    } catch (err) {
+      showToast('adminAlert', err.message, 'danger');
+    }
+  });
+
+  function showIssuedId(staffId) {
+    document.getElementById('issuedIdText').textContent = staffId;
+    document.getElementById('issuedIdBox').classList.remove('d-none');
+  }
+
+  document.getElementById('copyStaffIdBtn').addEventListener('click', async () => {
+    const txt = document.getElementById('issuedIdText').textContent;
+    try {
+      await navigator.clipboard.writeText(txt);
+      showToast('adminAlert', 'Staff ID copied to clipboard.', 'success');
+    } catch (_) {
+      showToast('adminAlert', 'Select and copy the Staff ID manually.', 'info');
+    }
+  });
+
+  async function handleRegenerate(uid) {
+    if (!confirm('Revoke current Staff ID and generate a new one?')) return;
+    try {
+      const res = await govFetch(`/api/inspection/super-admin/staff/${encodeURIComponent(uid)}/regenerate-id`, { method: 'POST', body: '{}' });
+      showIssuedId(res.issued_staff_id);
+      showToast('adminAlert', 'New Staff ID generated. Share it securely.', 'success');
+      await refreshOverview();
+    } catch (err) {
+      showToast('adminAlert', err.message, 'danger');
+    }
+  }
+
+  async function handleRevoke(uid) {
+    if (!confirm('Revoke this Staff ID immediately? The staff member will not be able to access the dashboard.')) return;
+    try {
+      await govFetch(`/api/inspection/super-admin/staff/${encodeURIComponent(uid)}/revoke-id`, { method: 'POST', body: '{}' });
+      showToast('adminAlert', 'Staff ID revoked.', 'warning');
+      await refreshOverview();
+    } catch (err) {
+      showToast('adminAlert', err.message, 'danger');
+    }
+  }
+
+  async function handleToggleStatus(uid, isActive) {
+    try {
+      await govFetch(`/api/inspection/super-admin/accounts/${encodeURIComponent(uid)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: isActive }),
+      });
+      showToast('adminAlert', `Account ${isActive ? 'enabled' : 'disabled'}.`, 'success');
+      await refreshOverview();
+    } catch (err) {
+      showToast('adminAlert', err.message, 'danger');
+    }
+  }
+
+  document.getElementById('createAccountForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const role = accRole.value;
+    const locId = role === 'district_admin' ? locDistrict.value : locSachivalayam.value;
+    const btn = document.getElementById('createAccBtn');
+    btn.disabled = true;
+    try {
+      const res = await govFetch('/api/inspection/super-admin/accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          role_code: role,
+          full_name: document.getElementById('accName').value.trim(),
+          email: document.getElementById('accEmail').value.trim(),
+          phone: document.getElementById('accPhone').value.trim(),
+          password: document.getElementById('accPassword').value,
+          location_id: locId,
+        }),
+      });
+      if (res.issued_staff_id) {
+        showIssuedId(res.issued_staff_id);
+      } else {
+        document.getElementById('issuedIdBox').classList.add('d-none');
+      }
+      showToast('adminAlert', `Account created for ${res.email}.`, 'success');
+      e.target.reset();
+      fillSelect(locDistrict, [], 'Select');
+      fillSelect(locMandal, [], 'Select');
+      fillSelect(locSachivalayam, [], 'Select');
+      syncRoleFields();
+      await refreshOverview();
+    } catch (err) {
+      showToast('adminAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  (async () => {
+    resetDeadlineForm();
+    try {
+      const states = await loadLocations('state', null, locState, 'Select state');
+      fillSelect(dlState, states, 'All States');
+      fillSelect(subFilterState, states, 'All States');
+      await Promise.all([refreshOverview(), refreshDeadlines(), refreshSubmissions()]);
+    } catch (err) {
+      showToast('adminAlert', err.message, 'danger');
+    }
+  })();
+</script>
+{% endblock %}

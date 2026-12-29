@@ -36,8 +36,8 @@ def create_app(config=Config):
             return (f"<h3>{code}</h3><a href='/'>Home</a>", code)
         app.register_error_handler(code, h)
 
-    from routes.pages import bp as pages; from routes.auth import bp as auth; from routes.farm import bp as farm; from routes.ai import bp as ai; from routes.data import bp as data
-    for b in (pages, auth, farm, ai, data): app.register_blueprint(b)
+    from routes.pages import bp as pages; from routes.auth import bp as auth; from routes.farm import bp as farm; from routes.ai import bp as ai; from routes.data import bp as data; from routes.inspection import bp as inspection
+    for b in (pages, auth, farm, ai, data, inspection): app.register_blueprint(b)
 
     def setup_db():
         db.create_all()

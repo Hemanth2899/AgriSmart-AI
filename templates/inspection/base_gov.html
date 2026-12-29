@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Field Inspection Portal - AgriSmart AI{% endblock %}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <style>
+    :root { --g1:#14532d; --g2:#1b7f3b; --g3:#eaf6ee; --ink:#172b20; }
+    body { font-family: 'Inter', 'Noto Sans Telugu', sans-serif; background: #f3f7f4; color: var(--ink); min-height: 100vh; }
+    .gov-nav { background: linear-gradient(90deg, var(--g1), var(--g2)); }
+    .brand-badge { width: 34px; height: 34px; border-radius: 10px; background: rgba(255,255,255,.18); display: inline-flex; align-items: center; justify-content: center; }
+    .card-gov { background: #fff; border: 1px solid #e1ede5; border-radius: 18px; box-shadow: 0 4px 16px rgba(20,83,45,.05); }
+    .kpi-card { border-left: 4px solid var(--g2); }
+    .kpi-val { font-size: 1.7rem; font-weight: 800; color: var(--g1); line-height: 1.1; }
+    .btn-gov { background: var(--g2); color: #fff; border: none; border-radius: 12px; font-weight: 600; }
+    .btn-gov:hover { background: var(--g1); color: #fff; }
+    .table thead th { background: var(--g3); color: var(--g1); font-weight: 700; font-size: .85rem; white-space: nowrap; }
+    .badge-role { background: rgba(255,255,255,.18); color: #fff; font-weight: 600; border-radius: 999px; padding: 5px 12px; font-size: .8rem; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <nav class="navbar navbar-expand-lg gov-nav navbar-dark sticky-top shadow-sm">
+    <div class="container-fluid px-3 px-lg-4">
+      <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/inspection">
+        <span class="brand-badge"><i class="bi bi-shield-check"></i></span>
+        <span>AgriSmart AI <small class="fw-normal opacity-75 d-none d-sm-inline">| Field Inspection</small></span>
+      </a>
+      <div class="d-flex align-items-center gap-2">
+        {% if gov_user %}
+          <span class="badge-role d-none d-md-inline">{{ gov_user.role_name }}</span>
+          <span class="text-white small d-none d-lg-inline">{{ gov_user.full_name }}</span>
+          <button type="button" id="govLogoutBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
+            <i class="bi bi-box-arrow-right me-1"></i>Logout
+          </button>
+        {% else %}
+          <a href="/" class="btn btn-sm btn-outline-light rounded-pill px-3">Main Site</a>
+        {% endif %}
+      </div>
+    </div>
+  </nav>
+
+  <main class="container-fluid px-3 px-lg-4 py-4">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    async function govFetch(url, options = {}) {
+      const headers = Object.assign({
+        'X-Requested-With': 'AgriSmart',
+        'Content-Type': 'application/json'
+      }, options.headers || {});
+      const resp = await fetch(url, Object.assign({}, options, { headers, credentials: 'same-origin' }));
+      let data = {};
+      try { data = await resp.json(); } catch (_) {}
+      if (!resp.ok) {
+        const err = new Error(data.message || 'Request failed.');
+        err.status = resp.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    function setElText(tag, text, className) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      el.textContent = text == null ? '-' : String(text);
+      return el;
+    }
+
+    function showToast(boxId, message, type = 'success') {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      box.className = `alert alert-${type} py-2 px-3 rounded-3`;
+      box.textContent = message;
+      box.classList.remove('d-none');
+    }
+
+    const logoutBtn = document.getElementById('govLogoutBtn');
+    if (logoutBtn) {
+      logoutBtn.addEventListener('click', async () => {
+        try {
+          const res = await govFetch('/api/inspection/auth/logout', { method: 'POST', body: '{}' });
+          window.location.href = res.redirect || '/inspection/login';
+        } catch (_) {
+          window.location.href = '/inspection/login';
+        }
+      });
+    }
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

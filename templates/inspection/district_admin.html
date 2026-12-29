@@ -1,0 +1,721 @@
+{% extends "inspection/base_gov.html" %}
+{% block title %}District Admin Dashboard - AgriSmart AI{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-4 gap-2">
+  <div>
+    <h3 class="fw-bold mb-1" style="color:#14532d;">District Admin Dashboard</h3>
+    <p id="distScope" class="text-muted small mb-0">
+      Assigned District: {{ gov_user.district_name }}, {{ gov_user.district_state_name }}
+    </p>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <span id="distDeadline" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2">
+      Loading...
+    </span>
+    <a id="distExportBtn" href="/api/inspection/export/csv" class="btn btn-sm btn-outline-success rounded-pill px-3">
+      <i class="bi bi-download me-1"></i>Export District CSV
+    </a>
+    <button type="button" id="distRefreshBtn" class="btn btn-sm btn-gov rounded-pill px-3">
+      <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+    </button>
+  </div>
+</div>
+
+<div id="distAlert" class="alert d-none mb-3"></div>
+
+<!-- KPI CARDS -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Mandals</div>
+      <div id="dMandals" class="kpi-val mt-1">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Sachivalayams / GPs</div>
+      <div id="dSachivalayams" class="kpi-val mt-1">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Registered Farmers</div>
+      <div id="dFarmers" class="kpi-val mt-1">0</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-gov kpi-card p-3 h-100">
+      <div class="small text-muted fw-semibold">Cultivated Acres</div>
+      <div id="dAcres" class="kpi-val mt-1">0.00</div>
+    </div>
+  </div>
+</div>
+
+<!-- SACHIVALAYAM / GP SUBMISSIONS TABLE -->
+<div class="card-gov p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <h5 class="fw-bold mb-0" style="color:#14532d;">
+        <i class="bi bi-building-check me-2 text-success"></i>Sachivalayam / GP Submissions (Assigned District Only)
+      </h5>
+      <div id="distSubCount" class="small text-muted mt-1">Loading submissions...</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <input type="text" id="distSearchInput" class="form-control form-control-sm rounded-3" style="width:210px;" placeholder="Search GP, mandal, staff, ref...">
+      <select id="distMandalFilter" class="form-select form-select-sm rounded-3" style="width:175px;">
+        <option value="">All Mandals</option>
+      </select>
+      <select id="distStatusFilter" class="form-select form-select-sm rounded-3" style="width:190px;">
+        <option value="">All Statuses</option>
+        <option value="Not Started">Not Started</option>
+        <option value="Draft">Draft</option>
+        <option value="Submitted">Submitted</option>
+        <option value="Under Review">Under Review</option>
+        <option value="Returned for Correction">Returned for Correction</option>
+        <option value="Approved">Approved</option>
+        <option value="Locked">Locked</option>
+      </select>
+      <select id="distPageSizeSelect" class="form-select form-select-sm rounded-3" style="width:110px;">
+        <option value="25">25 / page</option>
+        <option value="50" selected>50 / page</option>
+        <option value="100">100 / page</option>
+        <option value="1000">All</option>
+      </select>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Mandal</th>
+          <th>Sachivalayam / GP</th>
+          <th>Assigned Staff</th>
+          <th>Reference No.</th>
+          <th class="text-end">Farmers</th>
+          <th class="text-end">Acres</th>
+          <th>Status</th>
+          <th>Submitted</th>
+          <th class="text-nowrap">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="distSubBody">
+        <tr><td colspan="9" class="text-muted text-center py-3">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2">
+    <div id="distPageInfo" class="small text-muted">Page 1 of 1</div>
+    <nav aria-label="District submissions pagination">
+      <ul id="distPaginationBar" class="pagination pagination-sm mb-0"></ul>
+    </nav>
+  </div>
+</div>
+
+<!-- CROP-WISE SUMMARY -->
+<div class="card-gov p-4">
+  <h5 class="fw-bold mb-3" style="color:#14532d;">
+    <i class="bi bi-calculator me-2 text-success"></i>Crop-wise District Summary
+  </h5>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Crop</th>
+          <th class="text-end">Farmers</th>
+          <th class="text-end">Total Acres</th>
+          <th class="text-end">Damaged Farmers</th>
+        </tr>
+      </thead>
+      <tbody id="distCropBody">
+        <tr><td colspan="4" class="text-muted text-center py-3">No crop registrations yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- SUBMISSION REVIEW MODAL -->
+<div class="modal fade" id="reviewModal" tabindex="-1" aria-labelledby="reviewModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-bottom">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="reviewModalLabel" style="color:#14532d;">
+            Submission Review
+          </h5>
+          <div id="revModalSubTitle" class="small text-muted"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="revAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+
+        <!-- METADATA SUMMARY -->
+        <div class="row g-2 p-3 rounded-3 mb-3 small" style="background:#f3f7f4;border:1px solid #d5e6db;">
+          <div class="col-6 col-md-3">
+            <span class="text-muted d-block">Reference No.</span>
+            <strong id="revRefNo" class="font-monospace">-</strong>
+          </div>
+          <div class="col-6 col-md-3">
+            <span class="text-muted d-block">Status</span>
+            <span id="revStatusBadge" class="badge bg-light text-dark border mt-1">-</span>
+          </div>
+          <div class="col-6 col-md-3">
+            <span class="text-muted d-block">Staff Officer</span>
+            <strong id="revStaffName">-</strong>
+            <div id="revStaffEmail" class="text-muted" style="font-size:.75rem;"></div>
+          </div>
+          <div class="col-6 col-md-3">
+            <span class="text-muted d-block">Submitted At</span>
+            <strong id="revSubmittedAt">-</strong>
+          </div>
+          <div class="col-12 mt-2 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <span class="text-muted">Reviewer Info:</span>
+              <span id="revReviewerInfo" class="fw-semibold ms-1">-</span>
+            </div>
+            <a id="revExportCsvLink" href="#" class="btn btn-sm btn-outline-success rounded-pill px-3">
+              <i class="bi bi-download me-1"></i>Export This Submission CSV
+            </a>
+          </div>
+          <div id="revPrevRemarksWrap" class="col-12 d-none">
+            <div class="alert alert-warning py-2 px-3 mb-0 mt-1 small">
+              <strong>Previous Review Remarks:</strong> <span id="revPrevRemarks"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- CROP SUMMARY INSIDE MODAL -->
+        <h6 class="fw-bold mb-2" style="color:#14532d;">Crop-wise Totals</h6>
+        <div class="table-responsive mb-3">
+          <table class="table table-sm table-bordered align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Crop</th>
+                <th class="text-end">Farmers</th>
+                <th class="text-end">Total Acres</th>
+                <th class="text-end">Damaged Farmers</th>
+              </tr>
+            </thead>
+            <tbody id="revCropBody">
+              <tr><td colspan="4" class="text-muted text-center py-2">No crop data.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- FARMER RECORDS INSIDE MODAL -->
+        <h6 class="fw-bold mb-2" style="color:#14532d;">
+          Farmer Entries (<span id="revFarmerCount">0</span>)
+        </h6>
+        <div class="table-responsive mb-3" style="max-height:300px;overflow-y:auto;">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="sticky-top">
+              <tr>
+                <th>#</th>
+                <th>Farmer Name</th>
+                <th>Mobile</th>
+                <th>Village</th>
+                <th>Crop</th>
+                <th class="text-end">Acres</th>
+                <th>Crop Damage</th>
+                <th class="text-end">Damage %</th>
+                <th>Remarks</th>
+              </tr>
+            </thead>
+            <tbody id="revFarmerBody">
+              <tr><td colspan="9" class="text-muted text-center py-3">Loading farmer records...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- REVIEW DECISION PANEL -->
+        <div id="revActionPanel" class="p-3 rounded-3 border bg-light-subtle">
+          <label for="revRemarksInput" class="form-label small fw-semibold mb-1">
+            Review Remarks <span class="text-muted fw-normal">(Required when returning for correction; min 5 chars, max 1000)</span>
+          </label>
+          <textarea id="revRemarksInput" class="form-control rounded-3 mb-3" rows="2" maxlength="1000" placeholder="Add verification notes or exact corrections required..."></textarea>
+
+          <div id="revNoActionNote" class="small text-muted d-none"></div>
+          <div id="revButtonsRow" class="d-flex flex-wrap gap-2">
+            <button type="button" id="btnUnderReview" class="btn btn-outline-primary rounded-3 px-3 d-none" data-action="under_review">
+              <i class="bi bi-eye-fill me-1"></i>Mark Under Review
+            </button>
+            <button type="button" id="btnReturn" class="btn btn-warning rounded-3 px-3 fw-semibold d-none" data-action="return">
+              <i class="bi bi-arrow-return-left me-1"></i>Return for Correction
+            </button>
+            <button type="button" id="btnApprove" class="btn btn-gov rounded-3 px-3 d-none" data-action="approve">
+              <i class="bi bi-check2-circle me-1"></i>Approve
+            </button>
+            <button type="button" id="btnLock" class="btn btn-dark rounded-3 px-3 d-none" data-action="lock">
+              <i class="bi bi-lock-fill me-1"></i>Lock Permanently
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer border-top">
+        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const STATUS_BADGES = {
+    'Not Started': 'bg-light text-secondary border',
+    'Draft': 'bg-secondary-subtle text-secondary border border-secondary-subtle',
+    'Submitted': 'bg-primary-subtle text-primary border border-primary-subtle',
+    'Under Review': 'bg-info-subtle text-info-emphasis border border-info-subtle',
+    'Returned for Correction': 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+    'Approved': 'bg-success-subtle text-success border border-success-subtle',
+    'Locked': 'bg-dark text-white',
+  };
+  const VALID_CSV_STATUSES = new Set([
+    'Draft',
+    'Submitted',
+    'Under Review',
+    'Returned for Correction',
+    'Approved',
+    'Locked',
+  ]);
+  const ACTION_CONFIRM = {
+    under_review: null,
+    return: 'Return this submission to the Sachivalayam Staff for correction? Editing will re-open for them.',
+    approve: 'Approve this submission? It will remain locked and ready for final sealing.',
+    lock: 'Permanently lock this approved submission? No further review changes will be allowed.',
+  };
+
+  const reviewModalEl = document.getElementById('reviewModal');
+  const reviewModal = new bootstrap.Modal(reviewModalEl);
+
+  const distState = {
+    sachivalayams: [],
+    activeSubmissionId: null,
+    activeStatus: null,
+    page: 1,
+    pageSize: 50,
+  };
+
+  function formatAcres(val) {
+    return Number(val || 0).toFixed(2);
+  }
+
+  function formatPct(val) {
+    if (val === null || val === undefined || val === '') return '-';
+    return Number(val).toFixed(2).replace(/\.00$/, '') + '%';
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString();
+  }
+
+  function syncExportLink() {
+    const filterVal = document.getElementById('distStatusFilter').value;
+    const btn = document.getElementById('distExportBtn');
+    if (VALID_CSV_STATUSES.has(filterVal)) {
+      btn.href = '/api/inspection/export/csv?status=' + encodeURIComponent(filterVal);
+    } else {
+      btn.href = '/api/inspection/export/csv';
+    }
+  }
+
+  function populateMandalFilter(items) {
+    const sel = document.getElementById('distMandalFilter');
+    const prev = sel.value;
+    const mandals = Array.from(new Set(items.map(r => r.mandal_name).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    sel.textContent = '';
+    const optAll = document.createElement('option');
+    optAll.value = '';
+    optAll.textContent = 'All Mandals';
+    sel.appendChild(optAll);
+    mandals.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m;
+      sel.appendChild(opt);
+    });
+    if (mandals.includes(prev)) sel.value = prev;
+  }
+
+  function getFilteredRows() {
+    const q = document.getElementById('distSearchInput').value.trim().toLowerCase().replace(/\s+/g, ' ');
+    const mandalVal = document.getElementById('distMandalFilter').value;
+    const statusVal = document.getElementById('distStatusFilter').value;
+
+    return distState.sachivalayams.filter(r => {
+      if (mandalVal && r.mandal_name !== mandalVal) return false;
+      if (statusVal && r.status !== statusVal) return false;
+      if (q) {
+        const hay = `${r.sachivalayam_name || ''} ${r.sachivalayam_code || ''} ${r.mandal_name || ''} ${r.staff_name || ''} ${r.reference_number || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderPagination(totalItems, totalPages) {
+    const info = document.getElementById('distPageInfo');
+    const bar = document.getElementById('distPaginationBar');
+    bar.textContent = '';
+
+    if (totalItems === 0) {
+      info.textContent = 'No matching Sachivalayams / GPs';
+      return;
+    }
+
+    const start = (distState.page - 1) * distState.pageSize + 1;
+    const end = Math.min(totalItems, distState.page * distState.pageSize);
+    info.textContent = `Showing ${start}–${end} of ${totalItems} (Page ${distState.page} of ${totalPages})`;
+
+    if (totalPages <= 1) return;
+
+    function addBtn(label, page, disabled, active) {
+      const li = document.createElement('li');
+      li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'page-link';
+      btn.textContent = label;
+      if (!disabled && !active) {
+        btn.addEventListener('click', () => {
+          distState.page = page;
+          renderSubmissionsTable();
+        });
+      }
+      li.appendChild(btn);
+      bar.appendChild(li);
+    }
+
+    addBtn('Prev', distState.page - 1, distState.page === 1, false);
+    const startPage = Math.max(1, distState.page - 2);
+    const endPage = Math.min(totalPages, distState.page + 2);
+    for (let p = startPage; p <= endPage; p++) {
+      addBtn(String(p), p, false, p === distState.page);
+    }
+    addBtn('Next', distState.page + 1, distState.page === totalPages, false);
+  }
+
+  function renderSubmissionsTable() {
+    syncExportLink();
+    const filtered = getFilteredRows();
+    const totalPages = Math.max(1, Math.ceil(filtered.length / distState.pageSize));
+    if (distState.page > totalPages) distState.page = totalPages;
+
+    const startIdx = (distState.page - 1) * distState.pageSize;
+    const slice = filtered.slice(startIdx, startIdx + distState.pageSize);
+
+    document.getElementById('distSubCount').textContent =
+      filtered.length === distState.sachivalayams.length
+        ? `${filtered.length} Sachivalayam / GP unit(s) in assigned district`
+        : `Showing ${filtered.length} matching unit(s) out of ${distState.sachivalayams.length}`;
+
+    const subBody = document.getElementById('distSubBody');
+    subBody.textContent = '';
+
+    if (!slice.length) {
+      const tr = document.createElement('tr');
+      const td = setElText(
+        'td',
+        distState.sachivalayams.length ? 'No units match your search/filters.' : 'No Sachivalayams / GPs found for this district.',
+        'text-muted text-center py-3'
+      );
+      td.colSpan = 9;
+      tr.appendChild(td);
+      subBody.appendChild(tr);
+      renderPagination(0, 1);
+      return;
+    }
+
+    slice.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', r.mandal_name));
+      tr.appendChild(setElText('td', r.sachivalayam_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', r.staff_name || 'Unassigned'));
+      tr.appendChild(setElText('td', r.reference_number || '-', 'font-monospace small'));
+      tr.appendChild(setElText('td', r.farmer_count || 0, 'text-end'));
+      tr.appendChild(setElText('td', formatAcres(r.total_acres), 'text-end fw-semibold'));
+
+      const tdSt = document.createElement('td');
+      const badgeCls = STATUS_BADGES[r.status] || 'bg-light text-dark border';
+      tdSt.appendChild(setElText('span', r.status, `badge ${badgeCls} rounded-pill`));
+      tr.appendChild(tdSt);
+
+      tr.appendChild(setElText('td', formatDate(r.submitted_at), 'small text-nowrap'));
+
+      const tdAct = document.createElement('td');
+      tdAct.className = 'text-nowrap';
+      if (r.submission_id) {
+        const needsAction = r.status === 'Submitted' || r.status === 'Under Review' || r.status === 'Approved';
+        const btn = setElText(
+          'button',
+          needsAction ? 'Review' : 'View',
+          needsAction ? 'btn btn-sm btn-gov me-1 px-3' : 'btn btn-sm btn-outline-secondary me-1 px-3'
+        );
+        btn.type = 'button';
+        btn.addEventListener('click', () => openReviewModal(r.submission_id));
+        tdAct.appendChild(btn);
+
+        const csvLink = document.createElement('a');
+        csvLink.href = '/api/inspection/export/csv?submission_id=' + encodeURIComponent(r.submission_id);
+        csvLink.className = 'btn btn-sm btn-outline-success';
+        csvLink.title = 'Export submission CSV';
+        csvLink.textContent = 'CSV';
+        tdAct.appendChild(csvLink);
+      } else {
+        tdAct.appendChild(setElText('span', '-', 'text-muted small'));
+      }
+      tr.appendChild(tdAct);
+      subBody.appendChild(tr);
+    });
+
+    renderPagination(filtered.length, totalPages);
+  }
+
+  function renderCropSummary(items) {
+    const cropBody = document.getElementById('distCropBody');
+    cropBody.textContent = '';
+    if (!items || !items.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No crop registrations yet.', 'text-muted text-center py-3');
+      td.colSpan = 4;
+      tr.appendChild(td);
+      cropBody.appendChild(tr);
+      return;
+    }
+    items.forEach(c => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', c.crop_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', c.farmer_count, 'text-end'));
+      tr.appendChild(setElText('td', formatAcres(c.total_acres), 'text-end'));
+      tr.appendChild(setElText('td', c.damaged_farmers, 'text-end'));
+      cropBody.appendChild(tr);
+    });
+  }
+
+  async function refreshOverview() {
+    const data = await govFetch('/api/inspection/district-admin/overview');
+    document.getElementById('dMandals').textContent = data.stats.mandals_count;
+    document.getElementById('dSachivalayams').textContent = data.stats.sachivalayams_count;
+    document.getElementById('dFarmers').textContent = data.stats.total_farmers;
+    document.getElementById('dAcres').textContent = formatAcres(data.stats.total_acres);
+
+    const dl = document.getElementById('distDeadline');
+    if (data.deadline) {
+      dl.textContent = `${data.deadline.period_name} • ${data.deadline.is_expired ? 'Closed' : data.deadline.days_remaining + ' day(s) left'}`;
+      dl.className = data.deadline.is_expired
+        ? 'badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2'
+        : 'badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2';
+    } else {
+      dl.textContent = 'No active period';
+      dl.className = 'badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2';
+    }
+
+    distState.sachivalayams = Array.isArray(data.sachivalayams) ? data.sachivalayams : [];
+    populateMandalFilter(distState.sachivalayams);
+    renderSubmissionsTable();
+    renderCropSummary(data.crop_summary || []);
+  }
+
+  function syncReviewButtons(status) {
+    const btnUnder = document.getElementById('btnUnderReview');
+    const btnRet = document.getElementById('btnReturn');
+    const btnApp = document.getElementById('btnApprove');
+    const btnLock = document.getElementById('btnLock');
+    const note = document.getElementById('revNoActionNote');
+    const remarksInput = document.getElementById('revRemarksInput');
+
+    [btnUnder, btnRet, btnApp, btnLock].forEach(b => b.classList.add('d-none'));
+    note.classList.add('d-none');
+    remarksInput.disabled = false;
+
+    if (status === 'Submitted') {
+      btnUnder.classList.remove('d-none');
+      btnRet.classList.remove('d-none');
+      btnApp.classList.remove('d-none');
+    } else if (status === 'Under Review') {
+      btnRet.classList.remove('d-none');
+      btnApp.classList.remove('d-none');
+    } else if (status === 'Approved') {
+      btnLock.classList.remove('d-none');
+    } else {
+      remarksInput.disabled = true;
+      note.textContent = status === 'Locked'
+        ? 'This submission is permanently locked. No further review actions are available.'
+        : `Status is '${status}'. Review actions unlock after the Sachivalayam Staff completes Final Submit / Resubmit.`;
+      note.classList.remove('d-none');
+    }
+  }
+
+  async function openReviewModal(submissionId) {
+    distState.activeSubmissionId = submissionId;
+    document.getElementById('revAlert').classList.add('d-none');
+    document.getElementById('revRemarksInput').value = '';
+    document.getElementById('revFarmerBody').textContent = '';
+    const loadingTr = document.createElement('tr');
+    const loadingTd = setElText('td', 'Loading submission details...', 'text-muted text-center py-3');
+    loadingTd.colSpan = 9;
+    loadingTr.appendChild(loadingTd);
+    document.getElementById('revFarmerBody').appendChild(loadingTr);
+    document.getElementById('revExportCsvLink').href =
+      '/api/inspection/export/csv?submission_id=' + encodeURIComponent(submissionId);
+    reviewModal.show();
+
+    try {
+      const data = await govFetch(`/api/inspection/district-admin/submissions/${encodeURIComponent(submissionId)}`);
+      const sub = data.submission;
+      distState.activeStatus = sub.status;
+
+      document.getElementById('reviewModalLabel').textContent = sub.sachivalayam_name;
+      document.getElementById('revModalSubTitle').textContent =
+        `${sub.mandal_name} Mandal, ${sub.district_name}, ${sub.state_name} • ${sub.period_name}`;
+      document.getElementById('revRefNo').textContent = sub.reference_number || 'Not submitted yet';
+
+      const stBadge = document.getElementById('revStatusBadge');
+      stBadge.textContent = sub.status;
+      stBadge.className = `badge ${STATUS_BADGES[sub.status] || 'bg-light text-dark border'} rounded-pill mt-1`;
+
+      document.getElementById('revStaffName').textContent = sub.staff_name || '-';
+      document.getElementById('revStaffEmail').textContent = sub.staff_email || '';
+      document.getElementById('revSubmittedAt').textContent = formatDate(sub.submitted_at);
+      document.getElementById('revReviewerInfo').textContent = sub.reviewer_name
+        ? `${sub.reviewer_name} (${formatDate(sub.reviewed_at)})`
+        : 'Not reviewed yet';
+
+      const prevWrap = document.getElementById('revPrevRemarksWrap');
+      if (sub.review_remarks) {
+        document.getElementById('revPrevRemarks').textContent = sub.review_remarks;
+        prevWrap.classList.remove('d-none');
+      } else {
+        prevWrap.classList.add('d-none');
+      }
+
+      const cBody = document.getElementById('revCropBody');
+      cBody.textContent = '';
+      if (!data.crop_summary || !data.crop_summary.length) {
+        const tr = document.createElement('tr');
+        const td = setElText('td', 'No crop data recorded.', 'text-muted text-center py-2');
+        td.colSpan = 4;
+        tr.appendChild(td);
+        cBody.appendChild(tr);
+      } else {
+        data.crop_summary.forEach(c => {
+          const tr = document.createElement('tr');
+          tr.appendChild(setElText('td', c.crop_name, 'fw-semibold'));
+          tr.appendChild(setElText('td', c.farmer_count, 'text-end'));
+          tr.appendChild(setElText('td', formatAcres(c.total_acres), 'text-end'));
+          tr.appendChild(setElText('td', c.damaged_farmers, 'text-end'));
+          cBody.appendChild(tr);
+        });
+      }
+
+      const fBody = document.getElementById('revFarmerBody');
+      fBody.textContent = '';
+      const farmers = data.farmers || [];
+      document.getElementById('revFarmerCount').textContent = farmers.length;
+      if (!farmers.length) {
+        const tr = document.createElement('tr');
+        const td = setElText('td', 'No farmer entries in this submission.', 'text-muted text-center py-3');
+        td.colSpan = 9;
+        tr.appendChild(td);
+        fBody.appendChild(tr);
+      } else {
+        farmers.forEach((f, idx) => {
+          const tr = document.createElement('tr');
+          tr.appendChild(setElText('td', idx + 1, 'text-muted small'));
+          tr.appendChild(setElText('td', f.farmer_name, 'fw-semibold'));
+          tr.appendChild(setElText('td', f.mobile_number, 'font-monospace small'));
+          tr.appendChild(setElText('td', f.village_name));
+          tr.appendChild(setElText('td', f.crop_name));
+          tr.appendChild(setElText('td', formatAcres(f.cultivated_acres), 'text-end fw-semibold'));
+          tr.appendChild(setElText('td', f.crop_damage, 'small'));
+          tr.appendChild(setElText('td', formatPct(f.damage_percentage), 'text-end small'));
+          tr.appendChild(setElText('td', f.remarks || '-', 'small text-muted'));
+          fBody.appendChild(tr);
+        });
+      }
+
+      syncReviewButtons(sub.status);
+    } catch (err) {
+      showToast('revAlert', err.message, 'danger');
+      syncReviewButtons('Draft');
+    }
+  }
+
+  async function submitReviewAction(action) {
+    const submissionId = distState.activeSubmissionId;
+    if (!submissionId) return;
+
+    const remarks = document.getElementById('revRemarksInput').value.trim();
+    if (action === 'return' && remarks.length < 5) {
+      showToast('revAlert', 'Enter clear correction remarks (at least 5 characters) before returning.', 'warning');
+      document.getElementById('revRemarksInput').focus();
+      return;
+    }
+    const confirmMsg = ACTION_CONFIRM[action];
+    if (confirmMsg && !confirm(confirmMsg)) return;
+
+    const actionBtns = document.querySelectorAll('#revButtonsRow button');
+    actionBtns.forEach(b => { b.disabled = true; });
+    try {
+      const res = await govFetch(`/api/inspection/district-admin/submissions/${encodeURIComponent(submissionId)}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ action, remarks }),
+      });
+      reviewModal.hide();
+      showToast(
+        'distAlert',
+        `Submission ${res.submission.reference_number || '#' + submissionId} updated to '${res.submission.status}'.`,
+        'success'
+      );
+      await refreshOverview();
+    } catch (err) {
+      showToast('revAlert', err.message, 'danger');
+    } finally {
+      actionBtns.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  document.querySelectorAll('#revButtonsRow button').forEach(btn => {
+    btn.addEventListener('click', () => submitReviewAction(btn.dataset.action));
+  });
+
+  document.getElementById('distSearchInput').addEventListener('input', () => {
+    distState.page = 1;
+    renderSubmissionsTable();
+  });
+  document.getElementById('distMandalFilter').addEventListener('change', () => {
+    distState.page = 1;
+    renderSubmissionsTable();
+  });
+  document.getElementById('distStatusFilter').addEventListener('change', () => {
+    distState.page = 1;
+    renderSubmissionsTable();
+  });
+  document.getElementById('distPageSizeSelect').addEventListener('change', (e) => {
+    distState.pageSize = Number(e.target.value) || 50;
+    distState.page = 1;
+    renderSubmissionsTable();
+  });
+
+  document.getElementById('distRefreshBtn').addEventListener('click', async () => {
+    try {
+      await refreshOverview();
+      showToast('distAlert', 'Dashboard refreshed.', 'info');
+    } catch (err) {
+      showToast('distAlert', err.message, 'danger');
+    }
+  });
+
+  (async () => {
+    try {
+      await refreshOverview();
+    } catch (err) {
+      showToast('distAlert', err.message, 'danger');
+    }
+  })();
+</script>
+{% endblock %}

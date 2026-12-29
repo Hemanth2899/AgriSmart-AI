@@ -2,6 +2,7 @@
 {% block body %}<div class="container py-4"><div class="row g-4">
 <div class="col-lg-3 no-print"><div class="card-ai p-3 sidebar-links">
 {% for p,k,i in [('dashboard','dashboard','speedometer2'),('fields','fields','grid'),('crop-calendar','calendar','calendar-check'),('disease','disease','bug'),('soil','soil','layers'),('crop-recommendation','crop_rec','stars'),('fertilizer','fertilizer','droplet-half'),('irrigation','irrigation','water'),('weather','weather','cloud-sun'),('market','market','graph-up'),('assistant','assistant','chat-dots'),('notifications','notifications','bell'),('reports','reports','file-earmark-text'),('profile','profile','person')] %}
-<a href="/{{p}}" class="{{ 'active' if active==p }}"><i class="bi bi-{{i}} me-2"></i><span data-i18n="{{k}}"></span></a>{% endfor %}</div></div>
+<a href="/{{p}}" class="{{ 'active' if active==p }}"><i class="bi bi-{{i}} me-2"></i><span data-i18n="{{k}}"></span></a>{% endfor %}
+<a href="/inspection" class="{{ 'active' if active=='inspection' }}"><i class="bi bi-shield-check me-2"></i><span>Field Inspection</span></a></div></div>
 <div class="col-lg-9">{% block content %}{% endblock %}</div></div></div>
 <footer class="py-3 text-center small mt-4"><span data-i18n="footer_text"></span> · <span data-i18n="kisan"></span></footer>{% endblock %}
