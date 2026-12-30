@@ -1,11 +1,15 @@
 {% extends "inspection/base_gov.html" %}
 {% block title %}Super Admin Dashboard - AgriSmart AI{% endblock %}
 
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+{% endblock %}
+
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-start mb-4 gap-2">
   <div>
     <h3 class="fw-bold mb-1" style="color:#14532d;">Super Admin Dashboard</h3>
-    <p class="text-muted small mb-0">Statewide monitoring, deadlines &amp; account management for Andhra Pradesh &amp; Telangana</p>
+    <p class="text-muted small mb-0">Statewide monitoring, deadlines, locations &amp; account management for Andhra Pradesh &amp; Telangana</p>
   </div>
   <div class="d-flex flex-wrap align-items-center gap-2">
     <span id="deadlineBadge" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2">
@@ -70,6 +74,42 @@
     <div class="card-gov p-3">
       <div class="small text-muted">Sachivalayams</div>
       <div id="kpiSachivalayams" class="fw-bold fs-4">0</div>
+    </div>
+  </div>
+</div>
+
+<!-- CHARTS: OVERALL CROPS (PIE) & CROP DAMAGE (BAR) -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="card-gov p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0" style="color:#14532d;">
+          <i class="bi bi-pie-chart-fill me-2 text-success"></i>Overall Crops (Cultivated Acres)
+        </h6>
+        <span class="small text-muted">Pie</span>
+      </div>
+      <div style="position:relative;height:280px;">
+        <canvas id="saCropPieChart"></canvas>
+        <div id="saCropPieEmpty" class="position-absolute top-50 start-50 translate-middle text-muted small text-center">
+          No crop registrations yet.
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card-gov p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0" style="color:#14532d;">
+          <i class="bi bi-bar-chart-fill me-2 text-success"></i>Crop Damage Breakdown (Optional Field)
+        </h6>
+        <span class="small text-muted">Bar (Farmers)</span>
+      </div>
+      <div style="position:relative;height:280px;">
+        <canvas id="saDamageBarChart"></canvas>
+        <div id="saDamageBarEmpty" class="position-absolute top-50 start-50 translate-middle text-muted small text-center">
+          No farmer entries yet.
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -187,6 +227,7 @@
         <tr>
           <th>Period</th>
           <th>Sachivalayam / Location</th>
+          <th>Sachivalayam Code</th>
           <th>Staff</th>
           <th>Reference No.</th>
           <th class="text-end">Farmers</th>
@@ -199,7 +240,7 @@
         </tr>
       </thead>
       <tbody id="submissionsBody">
-        <tr><td colspan="11" class="text-muted text-center py-3">Loading submissions...</td></tr>
+        <tr><td colspan="12" class="text-muted text-center py-3">Loading submissions...</td></tr>
       </tbody>
     </table>
   </div>
@@ -227,6 +268,50 @@
   </div>
 </div>
 
+<!-- ADD NEW SACHIVALAYAM (PANCHAYAT + LCB ONLY; NO MAIN SACHIVALAYAM CODE HERE) -->
+<div class="card-gov p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h5 class="fw-bold mb-0" style="color:#14532d;">
+      <i class="bi bi-geo-alt-fill me-2 text-success"></i>Add Sachivalayam (Panchayat &amp; LCB)
+    </h5>
+    <span class="small text-muted">Sachivalayam Code is entered when creating a staff account below</span>
+  </div>
+
+  <div id="addLocAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+
+  <form id="addSachivalayamForm" class="row g-3">
+    <div class="col-md-2">
+      <label for="newScState" class="form-label small fw-semibold">State *</label>
+      <select id="newScState" class="form-select rounded-3" required><option value="">Select</option></select>
+    </div>
+    <div class="col-md-2">
+      <label for="newScDistrict" class="form-label small fw-semibold">District *</label>
+      <select id="newScDistrict" class="form-select rounded-3" required><option value="">Select</option></select>
+    </div>
+    <div class="col-md-2">
+      <label for="newScMandal" class="form-label small fw-semibold">Mandal *</label>
+      <select id="newScMandal" class="form-select rounded-3" required><option value="">Select</option></select>
+    </div>
+    <div class="col-md-2">
+      <label for="newScName" class="form-label small fw-semibold">Sachivalayam Name *</label>
+      <input type="text" id="newScName" class="form-control rounded-3" minlength="2" maxlength="120" placeholder="e.g. Rampur" required>
+    </div>
+    <div class="col-md-2">
+      <label for="newScPanchayat" class="form-label small fw-semibold">Panchayat *</label>
+      <input type="text" id="newScPanchayat" class="form-control rounded-3" minlength="2" maxlength="120" placeholder="e.g. Rampur GP" required>
+    </div>
+    <div class="col-md-2">
+      <label for="newScLcb" class="form-label small fw-semibold">LCB Code *</label>
+      <input type="text" id="newScLcb" class="form-control rounded-3 font-monospace text-uppercase" maxlength="40" placeholder="e.g. 211733" required>
+    </div>
+    <div class="col-12">
+      <button type="submit" id="addLocBtn" class="btn btn-outline-success px-4 py-2 fw-semibold rounded-3">
+        <i class="bi bi-plus-circle me-1"></i>Add Sachivalayam
+      </button>
+    </div>
+  </form>
+</div>
+
 <!-- CREATE ACCOUNT FORM -->
 <div class="card-gov p-4 mb-4">
   <h5 class="fw-bold mb-3" style="color:#14532d;">
@@ -243,43 +328,53 @@
 
   <form id="createAccountForm" class="row g-3">
     <div class="col-md-3">
-      <label class="form-label small fw-semibold">Role</label>
+      <label for="accRole" class="form-label small fw-semibold">Role *</label>
       <select id="accRole" class="form-select rounded-3" required>
         <option value="sachivalayam_staff">Sachivalayam Staff</option>
         <option value="district_admin">District Admin</option>
       </select>
     </div>
     <div class="col-md-3">
-      <label class="form-label small fw-semibold">Full Name</label>
-      <input type="text" id="accName" class="form-control rounded-3" required minlength="2" maxlength="120">
+      <label for="accName" class="form-label small fw-semibold">Full Name *</label>
+      <input type="text" id="accName" class="form-control rounded-3" placeholder="Starts with capital letter" required minlength="2" maxlength="120">
     </div>
     <div class="col-md-3">
-      <label class="form-label small fw-semibold">Official Email</label>
+      <label for="accEmail" class="form-label small fw-semibold">Official Email *</label>
       <input type="email" id="accEmail" class="form-control rounded-3" required>
     </div>
     <div class="col-md-3">
-      <label class="form-label small fw-semibold">Mobile (Optional)</label>
-      <input type="tel" id="accPhone" class="form-control rounded-3" placeholder="10-digit mobile">
+      <label for="accPhone" class="form-label small fw-semibold">Mobile (Optional)</label>
+      <input type="tel" id="accPhone" class="form-control rounded-3" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10-digit mobile">
     </div>
     <div class="col-md-3">
-      <label class="form-label small fw-semibold">Temporary Password (8+ chars)</label>
-      <input type="password" id="accPassword" class="form-control rounded-3" required minlength="8" maxlength="72">
+      <label for="accPassword" class="form-label small fw-semibold">Temporary Password (8+ chars) *</label>
+      <div class="input-group">
+        <input type="password" id="accPassword" class="form-control rounded-start-3" required minlength="8" maxlength="72">
+        <button type="button" id="toggleAccPasswordBtn" class="btn btn-outline-secondary rounded-end-3" aria-label="Show password" title="Show / Hide Password">
+          <i class="bi bi-eye"></i>
+        </button>
+      </div>
     </div>
     <div class="col-md-2">
-      <label class="form-label small fw-semibold">State</label>
+      <label for="locState" class="form-label small fw-semibold">State *</label>
       <select id="locState" class="form-select rounded-3" required><option value="">Select</option></select>
     </div>
     <div class="col-md-2">
-      <label class="form-label small fw-semibold">District</label>
+      <label for="locDistrict" class="form-label small fw-semibold">District *</label>
       <select id="locDistrict" class="form-select rounded-3" required><option value="">Select</option></select>
     </div>
     <div class="col-md-2 staff-only">
-      <label class="form-label small fw-semibold">Mandal</label>
+      <label for="locMandal" class="form-label small fw-semibold">Mandal *</label>
       <select id="locMandal" class="form-select rounded-3"><option value="">Select</option></select>
     </div>
     <div class="col-md-3 staff-only">
-      <label class="form-label small fw-semibold">Sachivalayam</label>
+      <label for="locSachivalayam" class="form-label small fw-semibold">Sachivalayam *</label>
       <select id="locSachivalayam" class="form-select rounded-3"><option value="">Select</option></select>
+    </div>
+    <div class="col-md-3 staff-only">
+      <label for="accSachivalayamCode" class="form-label small fw-semibold">Sachivalayam Code *</label>
+      <input type="text" id="accSachivalayamCode" class="form-control rounded-3 font-monospace text-uppercase" maxlength="40" placeholder="e.g. 10990123 or AP-SCH-01">
+      <div class="form-text small">Required for every Sachivalayam Staff account.</div>
     </div>
     <div class="col-12">
       <button type="submit" id="createAccBtn" class="btn btn-gov px-4 py-2">
@@ -300,13 +395,14 @@
           <th>Email</th>
           <th>Role</th>
           <th>Assigned Location</th>
+          <th>Sachivalayam Code</th>
           <th>Staff ID</th>
           <th>Status</th>
-          <th>Actions</th>
+          <th class="text-nowrap">Actions</th>
         </tr>
       </thead>
       <tbody id="accountsBody">
-        <tr><td colspan="7" class="text-muted text-center py-3">Loading accounts...</td></tr>
+        <tr><td colspan="8" class="text-muted text-center py-3">Loading accounts...</td></tr>
       </tbody>
     </table>
   </div>
@@ -332,6 +428,37 @@
     </table>
   </div>
 </div>
+
+<!-- PERMANENT DELETE ACCOUNT MODAL -->
+<div class="modal fade" id="deleteAccountModal" tabindex="-1" aria-labelledby="deleteAccountModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-bottom">
+        <h5 class="modal-title fw-bold text-danger mb-0" id="deleteAccountModalLabel">Permanently Delete Account</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="delAccAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+        <p class="small mb-2">
+          This will <strong>permanently delete</strong> <strong id="delAccName"></strong>
+          (<span id="delAccEmail" class="font-monospace"></span>, <span id="delAccRole"></span>)
+          from Supabase Auth and remove all account, assignment, Staff ID, and matching user audit records from the database.
+          This action cannot be undone.
+        </p>
+        <div id="delAccPurgeWrap" class="form-check mt-3 p-2 rounded-3 bg-light border d-none">
+          <input class="form-check-input ms-1" type="checkbox" id="delAccPurgeChk">
+          <label class="form-check-label small ms-2" for="delAccPurgeChk">
+            Also permanently delete this staff member's submissions &amp; farmer entries (use for test accounts only).
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer border-top">
+        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="confirmDeleteAccBtn" class="btn btn-danger rounded-3 px-4">Delete Permanently</button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -352,15 +479,42 @@
     'Approved': 'bg-success-subtle text-success border border-success-subtle',
     'Locked': 'bg-dark text-white',
   };
+  const CROP_COLORS = [
+    '#1b7f3b', '#2e9f54', '#0d9488', '#d97706', '#2563eb', '#7c3aed',
+    '#db2777', '#65a30d', '#ea580c', '#0284c7', '#64748b', '#9333ea',
+  ];
+  const DAMAGE_COLORS = {
+    'No Damage': '#1b7f3b',
+    'Low Damage': '#eab308',
+    'Moderate Damage': '#f97316',
+    'Severe Damage': '#ef4444',
+    'Complete Crop Loss': '#991b1b',
+  };
+  const SACHIVALAYAM_CODE_RE = /^[A-Z0-9][A-Z0-9/_-]{1,39}$/;
 
   const accRole = document.getElementById('accRole');
   const locState = document.getElementById('locState');
   const locDistrict = document.getElementById('locDistrict');
   const locMandal = document.getElementById('locMandal');
   const locSachivalayam = document.getElementById('locSachivalayam');
+  const accSachivalayamCode = document.getElementById('accSachivalayamCode');
+  const accPassword = document.getElementById('accPassword');
+  const toggleAccPasswordBtn = document.getElementById('toggleAccPasswordBtn');
+
+  const newScState = document.getElementById('newScState');
+  const newScDistrict = document.getElementById('newScDistrict');
+  const newScMandal = document.getElementById('newScMandal');
+
   const dlState = document.getElementById('dlState');
   const subFilterState = document.getElementById('subFilterState');
   const subFilterStatus = document.getElementById('subFilterStatus');
+
+  const deleteAccountModalEl = document.getElementById('deleteAccountModal');
+  const deleteAccountModal = new bootstrap.Modal(deleteAccountModalEl);
+  let pendingDeleteAccount = null;
+
+  let saCropPieChart = null;
+  let saDamageBarChart = null;
 
   function formatAcres(val) {
     return Number(val || 0).toFixed(2);
@@ -381,6 +535,155 @@
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '';
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function capitalizeAsciiWords(text) {
+    return String(text || '').replace(/(^|[\s.\-'])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+  }
+
+  function attachAutoCapitalize(inputId) {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const next = capitalizeAsciiWords(el.value);
+      if (next !== el.value) {
+        el.value = next;
+        try {
+          if (typeof start === 'number' && typeof end === 'number') el.setSelectionRange(start, end);
+        } catch (_) {}
+      }
+    });
+    el.addEventListener('blur', () => {
+      el.value = capitalizeAsciiWords(el.value.trim().replace(/\s+/g, ' '));
+    });
+  }
+
+  attachAutoCapitalize('accName');
+  attachAutoCapitalize('newScName');
+  attachAutoCapitalize('newScPanchayat');
+
+  // Auto-uppercase code inputs without spaces
+  document.getElementById('newScLcb').addEventListener('input', (e) => {
+    e.target.value = e.target.value.toUpperCase().replace(/\s+/g, '');
+  });
+  accSachivalayamCode.addEventListener('input', (e) => {
+    e.target.value = e.target.value.toUpperCase().replace(/\s+/g, '');
+  });
+
+  // Show / Hide password toggle
+  toggleAccPasswordBtn.addEventListener('click', () => {
+    const show = accPassword.type === 'password';
+    accPassword.type = show ? 'text' : 'password';
+    toggleAccPasswordBtn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    const icon = toggleAccPasswordBtn.querySelector('i');
+    if (icon) icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+  });
+
+  function resetPasswordVisibility() {
+    accPassword.type = 'password';
+    toggleAccPasswordBtn.setAttribute('aria-label', 'Show password');
+    const icon = toggleAccPasswordBtn.querySelector('i');
+    if (icon) icon.className = 'bi bi-eye';
+  }
+
+  function renderCropPieChart(cropSummary) {
+    const canvas = document.getElementById('saCropPieChart');
+    const emptyEl = document.getElementById('saCropPieEmpty');
+    if (saCropPieChart) {
+      saCropPieChart.destroy();
+      saCropPieChart = null;
+    }
+    if (!cropSummary || !cropSummary.length || typeof Chart === 'undefined') {
+      canvas.classList.add('d-none');
+      emptyEl.classList.remove('d-none');
+      return;
+    }
+    canvas.classList.remove('d-none');
+    emptyEl.classList.add('d-none');
+
+    saCropPieChart = new Chart(canvas, {
+      type: 'pie',
+      data: {
+        labels: cropSummary.map(c => c.crop_name),
+        datasets: [{
+          data: cropSummary.map(c => Number(c.total_acres || 0)),
+          backgroundColor: cropSummary.map((_, idx) => CROP_COLORS[idx % CROP_COLORS.length]),
+          borderColor: '#ffffff',
+          borderWidth: 2,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              label(ctx) {
+                const row = cropSummary[ctx.dataIndex];
+                return `${row.crop_name}: ${formatAcres(row.total_acres)} acres (${row.farmer_count} farmer(s), ${row.damaged_farmers} damaged)`;
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  function renderDamageBarChart(damageSummary) {
+    const canvas = document.getElementById('saDamageBarChart');
+    const emptyEl = document.getElementById('saDamageBarEmpty');
+    if (saDamageBarChart) {
+      saDamageBarChart.destroy();
+      saDamageBarChart = null;
+    }
+    const items = Array.isArray(damageSummary) ? damageSummary : [];
+    const totalCount = items.reduce((acc, d) => acc + Number(d.farmer_count || 0), 0);
+    if (!items.length || totalCount === 0 || typeof Chart === 'undefined') {
+      canvas.classList.add('d-none');
+      emptyEl.classList.remove('d-none');
+      return;
+    }
+    canvas.classList.remove('d-none');
+    emptyEl.classList.add('d-none');
+
+    saDamageBarChart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: items.map(d => d.crop_damage),
+        datasets: [{
+          label: 'Farmers',
+          data: items.map(d => Number(d.farmer_count || 0)),
+          backgroundColor: items.map(d => DAMAGE_COLORS[d.crop_damage] || '#64748b'),
+          borderRadius: 6,
+          maxBarThickness: 56,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: { precision: 0 },
+            title: { display: true, text: 'Farmers' },
+          },
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label(ctx) {
+                const row = items[ctx.dataIndex];
+                return `${row.farmer_count} farmer(s) • ${formatAcres(row.total_acres)} acres`;
+              },
+            },
+          },
+        },
+      },
+    });
   }
 
   function resetDeadlineForm() {
@@ -416,11 +719,13 @@
     document.querySelectorAll('.staff-only').forEach(el => el.classList.toggle('d-none', !isStaff));
     locMandal.required = isStaff;
     locSachivalayam.required = isStaff;
+    accSachivalayamCode.required = isStaff;
+    if (!isStaff) accSachivalayamCode.value = '';
   }
   accRole.addEventListener('change', syncRoleFields);
   syncRoleFields();
 
-  function fillSelect(sel, items, placeholder) {
+  function fillSelect(sel, items, placeholder, showMeta = false) {
     sel.textContent = '';
     const opt0 = document.createElement('option');
     opt0.value = '';
@@ -429,20 +734,28 @@
     items.forEach(item => {
       const opt = document.createElement('option');
       opt.value = item.id;
-      opt.textContent = item.name;
+      if (showMeta) {
+        const meta = [];
+        if (item.panchayat_name) meta.push(`GP: ${item.panchayat_name}`);
+        if (item.lcb_code) meta.push(`LCB: ${item.lcb_code}`);
+        opt.textContent = meta.length ? `${item.name} (${meta.join(' | ')})` : item.name;
+      } else {
+        opt.textContent = item.name;
+      }
       sel.appendChild(opt);
     });
   }
 
-  async function loadLocations(level, parentId, target, placeholder) {
+  async function loadLocations(level, parentId, target, placeholder, showMeta = false) {
     const qs = parentId
       ? `?level=${encodeURIComponent(level)}&parent_id=${encodeURIComponent(parentId)}`
       : `?level=${encodeURIComponent(level)}`;
     const res = await govFetch('/api/inspection/locations' + qs);
-    fillSelect(target, res.items || [], placeholder);
+    fillSelect(target, res.items || [], placeholder, showMeta);
     return res.items || [];
   }
 
+  // Create Account cascading dropdowns
   locState.addEventListener('change', async () => {
     fillSelect(locDistrict, [], 'Select');
     fillSelect(locMandal, [], 'Select');
@@ -458,7 +771,19 @@
 
   locMandal.addEventListener('change', async () => {
     fillSelect(locSachivalayam, [], 'Select');
-    if (locMandal.value) await loadLocations('sachivalayam', locMandal.value, locSachivalayam, 'Select Sachivalayam');
+    if (locMandal.value) await loadLocations('sachivalayam', locMandal.value, locSachivalayam, 'Select Sachivalayam', true);
+  });
+
+  // Add Sachivalayam cascading dropdowns
+  newScState.addEventListener('change', async () => {
+    fillSelect(newScDistrict, [], 'Select');
+    fillSelect(newScMandal, [], 'Select');
+    if (newScState.value) await loadLocations('district', newScState.value, newScDistrict, 'Select district');
+  });
+
+  newScDistrict.addEventListener('change', async () => {
+    fillSelect(newScMandal, [], 'Select');
+    if (newScDistrict.value) await loadLocations('mandal', newScDistrict.value, newScMandal, 'Select mandal');
   });
 
   function renderStatusPills(counts) {
@@ -467,8 +792,7 @@
     STATUS_ORDER.forEach(st => {
       const n = Number((counts && counts[st]) || 0);
       const cls = STATUS_BADGES[st] || 'bg-light text-dark border';
-      const pill = setElText('span', `${st}: ${n}`, `badge ${cls} rounded-pill px-3 py-1`);
-      wrap.appendChild(pill);
+      wrap.appendChild(setElText('span', `${st}: ${n}`, `badge ${cls} rounded-pill px-3 py-1`));
     });
   }
 
@@ -563,7 +887,7 @@
     if (!items.length) {
       const tr = document.createElement('tr');
       const td = setElText('td', 'No submissions match the selected filters.', 'text-muted text-center py-3');
-      td.colSpan = 11;
+      td.colSpan = 12;
       tr.appendChild(td);
       body.appendChild(tr);
       return;
@@ -575,10 +899,16 @@
 
       const tdLoc = document.createElement('td');
       tdLoc.appendChild(setElText('div', s.sachivalayam_name, 'fw-semibold small'));
-      tdLoc.appendChild(setElText('div', `${s.mandal_name}, ${s.district_name}, ${s.state_name}`, 'text-muted'));
-      tdLoc.lastChild.style.fontSize = '.75rem';
+      const locSub = `${s.mandal_name}, ${s.district_name}, ${s.state_name}`;
+      const locMeta = [];
+      if (s.panchayat_name) locMeta.push(`GP: ${s.panchayat_name}`);
+      if (s.lcb_code) locMeta.push(`LCB: ${s.lcb_code}`);
+      const locLine = setElText('div', locMeta.length ? `${locSub} • ${locMeta.join(' | ')}` : locSub, 'text-muted');
+      locLine.style.fontSize = '.75rem';
+      tdLoc.appendChild(locLine);
       tr.appendChild(tdLoc);
 
+      tr.appendChild(setElText('td', s.sachivalayam_code || '-', 'font-monospace small text-nowrap'));
       tr.appendChild(setElText('td', s.staff_name || '-', 'small'));
       tr.appendChild(setElText('td', s.reference_number || '-', 'font-monospace small text-nowrap'));
       tr.appendChild(setElText('td', s.farmer_count || 0, 'text-end'));
@@ -626,7 +956,7 @@
     if (!accounts.length) {
       const tr = document.createElement('tr');
       const td = setElText('td', 'No accounts yet.', 'text-muted text-center py-3');
-      td.colSpan = 7;
+      td.colSpan = 8;
       tr.appendChild(td);
       body.appendChild(tr);
       return;
@@ -636,9 +966,31 @@
       tr.appendChild(setElText('td', a.full_name, 'fw-semibold'));
       tr.appendChild(setElText('td', a.email, 'small'));
       tr.appendChild(setElText('td', a.role_name));
-      const locParts = [a.sachivalayam_name, a.district_name, a.state_name].filter(Boolean);
-      tr.appendChild(setElText('td', locParts.length ? locParts.join(', ') : 'All States', 'small'));
-      tr.appendChild(setElText('td', a.role_code === 'sachivalayam_staff' ? (a.active_staff_id_masked || 'Revoked / None') : '-', 'font-monospace small'));
+
+      const tdLoc = document.createElement('td');
+      tdLoc.className = 'small';
+      const locParts = [a.sachivalayam_name, a.mandal_name, a.district_name, a.state_name].filter(Boolean);
+      tdLoc.appendChild(setElText('div', locParts.length ? locParts.join(', ') : 'All States'));
+      if (a.role_code === 'sachivalayam_staff' && (a.panchayat_name || a.lcb_code)) {
+        const meta = [];
+        if (a.panchayat_name) meta.push(`GP: ${a.panchayat_name}`);
+        if (a.lcb_code) meta.push(`LCB: ${a.lcb_code}`);
+        const metaDiv = setElText('div', meta.join(' | '), 'text-muted');
+        metaDiv.style.fontSize = '.74rem';
+        tdLoc.appendChild(metaDiv);
+      }
+      tr.appendChild(tdLoc);
+
+      tr.appendChild(setElText(
+        'td',
+        a.role_code === 'sachivalayam_staff' ? (a.sachivalayam_code || '-') : '-',
+        'font-monospace small text-nowrap'
+      ));
+      tr.appendChild(setElText(
+        'td',
+        a.role_code === 'sachivalayam_staff' ? (a.active_staff_id_masked || 'Revoked / None') : '-',
+        'font-monospace small text-nowrap'
+      ));
 
       const tdStatus = document.createElement('td');
       tdStatus.appendChild(setElText('span', a.is_active ? 'Active' : 'Disabled', a.is_active ? 'badge bg-success' : 'badge bg-secondary'));
@@ -658,10 +1010,15 @@
         tdAct.appendChild(revBtn);
       }
       if (a.role_code !== 'super_admin') {
-        const togBtn = setElText('button', a.is_active ? 'Disable' : 'Enable', 'btn btn-sm btn-outline-danger');
+        const togBtn = setElText('button', a.is_active ? 'Disable' : 'Enable', 'btn btn-sm btn-outline-secondary me-1');
         togBtn.type = 'button';
         togBtn.addEventListener('click', () => handleToggleStatus(a.user_id, !a.is_active));
         tdAct.appendChild(togBtn);
+
+        const delBtn = setElText('button', 'Delete', 'btn btn-sm btn-outline-danger');
+        delBtn.type = 'button';
+        delBtn.addEventListener('click', () => openDeleteAccountModal(a));
+        tdAct.appendChild(delBtn);
       }
       tr.appendChild(tdAct);
       body.appendChild(tr);
@@ -715,6 +1072,8 @@
 
     renderStatusPills(data.submission_counts || {});
     renderCropSummary(data.crop_summary || []);
+    renderCropPieChart(data.crop_summary || []);
+    renderDamageBarChart(data.damage_summary || []);
     renderAccounts(data.accounts || []);
     renderAudit(data.audit_logs || []);
   }
@@ -812,6 +1171,56 @@
     }
   });
 
+  // Add Sachivalayam (Panchayat + LCB) submission
+  document.getElementById('addSachivalayamForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mandalId = Number(newScMandal.value);
+    const name = capitalizeAsciiWords(document.getElementById('newScName').value.trim().replace(/\s+/g, ' '));
+    const panchayatName = capitalizeAsciiWords(document.getElementById('newScPanchayat').value.trim().replace(/\s+/g, ' '));
+    const lcbCode = document.getElementById('newScLcb').value.trim().toUpperCase().replace(/\s+/g, '');
+
+    if (!mandalId) {
+      showToast('addLocAlert', 'Select State, District, and Mandal first.', 'warning');
+      return;
+    }
+    if (!/^[A-Z0-9][A-Z0-9/_-]{0,39}$/.test(lcbCode)) {
+      showToast('addLocAlert', 'Enter a valid LCB Code (letters, numbers, -, _, or /).', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('addLocBtn');
+    btn.disabled = true;
+    document.getElementById('addLocAlert').classList.add('d-none');
+    try {
+      const res = await govFetch('/api/inspection/super-admin/locations/sachivalayam', {
+        method: 'POST',
+        body: JSON.stringify({
+          mandal_id: mandalId,
+          name,
+          panchayat_name: panchayatName,
+          lcb_code: lcbCode,
+        }),
+      });
+      const created = res.location;
+      showToast(
+        'addLocAlert',
+        `Added Sachivalayam '${created.name}' (Panchayat: ${created.panchayat_name}, LCB: ${created.lcb_code}).`,
+        'success'
+      );
+      document.getElementById('newScName').value = '';
+      document.getElementById('newScPanchayat').value = '';
+      document.getElementById('newScLcb').value = '';
+      if (Number(locMandal.value) === mandalId) {
+        await loadLocations('sachivalayam', locMandal.value, locSachivalayam, 'Select Sachivalayam', true);
+      }
+      await refreshOverview();
+    } catch (err) {
+      showToast('addLocAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   subFilterState.addEventListener('change', () => {
     refreshSubmissions().catch(err => showToast('adminAlert', err.message, 'danger'));
   });
@@ -879,10 +1288,74 @@
     }
   }
 
+  function openDeleteAccountModal(account) {
+    pendingDeleteAccount = account;
+    document.getElementById('delAccName').textContent = account.full_name;
+    document.getElementById('delAccEmail').textContent = account.email;
+    document.getElementById('delAccRole').textContent = account.role_name;
+    document.getElementById('delAccAlert').classList.add('d-none');
+    const purgeWrap = document.getElementById('delAccPurgeWrap');
+    const purgeChk = document.getElementById('delAccPurgeChk');
+    purgeChk.checked = false;
+    purgeWrap.classList.toggle('d-none', account.role_code !== 'sachivalayam_staff');
+    deleteAccountModal.show();
+  }
+
+  deleteAccountModalEl.addEventListener('hidden.bs.modal', () => {
+    pendingDeleteAccount = null;
+  });
+
+  document.getElementById('confirmDeleteAccBtn').addEventListener('click', async () => {
+    if (!pendingDeleteAccount) return;
+    const btn = document.getElementById('confirmDeleteAccBtn');
+    btn.disabled = true;
+    document.getElementById('delAccAlert').classList.add('d-none');
+    const purgeData = pendingDeleteAccount.role_code === 'sachivalayam_staff'
+      ? document.getElementById('delAccPurgeChk').checked
+      : false;
+    try {
+     const qs = purgeData ? '?purge_data=1' : '';
+      const res = await govFetch(
+        `/api/inspection/super-admin/accounts/${encodeURIComponent(pendingDeleteAccount.user_id)}${qs}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ purge_data: purgeData }),
+        }
+      );
+      deleteAccountModal.hide();
+      const extra = (res.purged_submissions || res.purged_farmers)
+        ? ` (${res.purged_submissions} submission(s), ${res.purged_farmers} farmer row(s) purged)`
+        : '';
+      showToast('adminAlert', `Permanently deleted ${res.deleted_email}${extra}.`, 'success');
+      await Promise.all([refreshOverview(), refreshSubmissions()]);
+    } catch (err) {
+      showToast('delAccAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   document.getElementById('createAccountForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const role = accRole.value;
     const locId = role === 'district_admin' ? locDistrict.value : locSachivalayam.value;
+    const fullName = capitalizeAsciiWords(document.getElementById('accName').value.trim().replace(/\s+/g, ' '));
+    const sachCode = role === 'sachivalayam_staff'
+      ? accSachivalayamCode.value.trim().toUpperCase().replace(/\s+/g, '')
+      : null;
+
+    if (role === 'sachivalayam_staff') {
+      if (!sachCode || !SACHIVALAYAM_CODE_RE.test(sachCode)) {
+        showToast(
+          'adminAlert',
+          'Enter a valid Sachivalayam Code (2–40 chars: letters, numbers, -, _, or /; no spaces).',
+          'warning'
+        );
+        accSachivalayamCode.focus();
+        return;
+      }
+    }
+
     const btn = document.getElementById('createAccBtn');
     btn.disabled = true;
     try {
@@ -890,11 +1363,12 @@
         method: 'POST',
         body: JSON.stringify({
           role_code: role,
-          full_name: document.getElementById('accName').value.trim(),
+          full_name: fullName,
           email: document.getElementById('accEmail').value.trim(),
           phone: document.getElementById('accPhone').value.trim(),
-          password: document.getElementById('accPassword').value,
-          location_id: locId,
+          password: accPassword.value,
+          location_id: Number(locId),
+          sachivalayam_code: sachCode,
         }),
       });
       if (res.issued_staff_id) {
@@ -904,6 +1378,7 @@
       }
       showToast('adminAlert', `Account created for ${res.email}.`, 'success');
       e.target.reset();
+      resetPasswordVisibility();
       fillSelect(locDistrict, [], 'Select');
       fillSelect(locMandal, [], 'Select');
       fillSelect(locSachivalayam, [], 'Select');
@@ -920,6 +1395,7 @@
     resetDeadlineForm();
     try {
       const states = await loadLocations('state', null, locState, 'Select state');
+      fillSelect(newScState, states, 'Select state');
       fillSelect(dlState, states, 'All States');
       fillSelect(subFilterState, states, 'All States');
       await Promise.all([refreshOverview(), refreshDeadlines(), refreshSubmissions()]);

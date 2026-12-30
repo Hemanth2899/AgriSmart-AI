@@ -16,6 +16,8 @@ import requests
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^[6-9][0-9]{9}$")
+SACHIVALAYAM_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9/_-]{1,39}$")
+LCB_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9/_-]{0,39}$")
 ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ID_SYMS_1 = "@#$%"
 ID_SYMS_2 = "#&*@"
@@ -130,6 +132,105 @@ def supabase_admin_delete_user(user_id: str) -> None:
         pass
 
 
+def supabase_admin_delete_user_checked(user_id: str) -> tuple[bool, str]:
+    sb_url = (current_app.config.get("SUPABASE_URL") or "").rstrip("/")
+    secret_key = current_app.config.get("SUPABASE_SERVICE_ROLE_KEY") or ""
+    if not (sb_url and secret_key):
+        raise InspectionError(
+            "service_key_missing",
+            "SUPABASE_SERVICE_ROLE_KEY is required on the server to delete government accounts.",
+            503,
+        )
+    try:
+        resp = requests.delete(
+            f"{sb_url}/auth/v1/admin/users/{user_id}",
+            headers=_sb_headers(secret_key),
+            timeout=20,
+        )
+    except requests.RequestException as exc:
+        raise InspectionError(
+            "auth_unreachable",
+            f"Supabase Admin API could not be reached ({type(exc).__name__}).",
+            503,
+        )
+    # 404 means the Auth user is already gone, so cleaning DB records is safe
+    if resp.status_code in (200, 204, 404):
+        return True, "deleted"
+    try:
+        err_body = resp.json()
+        msg = err_body.get("msg") or err_body.get("message") or "Could not delete user from Supabase Auth."
+    except ValueError:
+        msg = "Could not delete user from Supabase Auth."
+    return False, msg
+
+
+def _collapse_spaces(raw) -> str:
+    if raw is None:
+        return ""
+    return " ".join(str(raw).strip().split())
+
+
+def _capitalize_person_name(raw) -> str:
+    s = _collapse_spaces(raw)
+    if not s:
+        return ""
+    # Uppercase the first ASCII letter of each word/initial while leaving Telugu script & inner capitals intact
+    return re.sub(r"(^|[\s.\-'])([a-z])", lambda m: m.group(1) + m.group(2).upper(), s)
+
+
+def _get_table_columns(cur, table_name: str) -> set[str]:
+    cur.execute(
+        """
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = %s
+        """,
+        (table_name,),
+    )
+    return {r["column_name"] for r in cur.fetchall()}
+
+
+def _get_column_nullability(cur, table_names: list[str]) -> dict[tuple[str, str], bool]:
+    cur.execute(
+        """
+        SELECT table_name, column_name, is_nullable
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = ANY(%s)
+        """,
+        (table_names,),
+    )
+    return {(r["table_name"], r["column_name"]): (r["is_nullable"] == "YES") for r in cur.fetchall()}
+
+
+def _loc_meta_sql(
+    cur,
+    sc_alias: str = "sc",
+    sa_alias: str | None = "sa",
+    sa_user_expr: str | None = None,
+) -> tuple[str, str, str]:
+    loc_cols = _get_table_columns(cur, "administrative_locations")
+    sa_cols = _get_table_columns(cur, "staff_assignments")
+
+    panchayat_expr = f"{sc_alias}.panchayat_name" if "panchayat_name" in loc_cols else "NULL::text"
+    lcb_expr = f"{sc_alias}.lcb_code" if "lcb_code" in loc_cols else "NULL::text"
+
+    if "sachivalayam_code" in sa_cols:
+        if sa_alias:
+            code_expr = f"COALESCE(NULLIF({sa_alias}.sachivalayam_code, ''), {sc_alias}.code)"
+        elif sa_user_expr:
+            code_expr = (
+                f"COALESCE((SELECT NULLIF(sa_c.sachivalayam_code, '') "
+                f"FROM public.staff_assignments sa_c WHERE sa_c.user_id = {sa_user_expr} LIMIT 1), {sc_alias}.code)"
+            )
+        else:
+            code_expr = f"{sc_alias}.code"
+    else:
+        code_expr = f"{sc_alias}.code"
+
+    return code_expr, panchayat_expr, lcb_expr
+
+
 def normalize_email(raw: str | None) -> str:
     email = (raw or "").strip().lower()
     if not email or len(email) > 255 or not EMAIL_RE.match(email):
@@ -217,11 +318,11 @@ def is_rate_limited(
     row = cur.fetchone()
     return (row["cnt"] if isinstance(row, dict) else row[0]) >= max_attempts
 
-
 def get_gov_user_context(cur, user_id: str) -> dict | None:
     valid_uid = validate_uuid(user_id, "user_id")
+    code_expr, panchayat_expr, lcb_expr = _loc_meta_sql(cur, sc_alias="sc", sa_alias="sa")
     cur.execute(
-        """
+        f"""
         SELECT
             u.id::text AS user_id,
             u.email,
@@ -236,7 +337,10 @@ def get_gov_user_context(cur, user_id: str) -> dict | None:
             dst.name AS district_state_name,
             sa.sachivalayam_id,
             sc.name AS sachivalayam_name,
-            sc.code AS sachivalayam_code,
+            {code_expr} AS sachivalayam_code,
+            sc.code AS location_code,
+            {panchayat_expr} AS panchayat_name,
+            {lcb_expr} AS lcb_code,
             sm.name AS mandal_name,
             sd.id AS staff_district_id,
             sd.name AS staff_district_name,
@@ -294,10 +398,14 @@ def verify_staff_id_hash(cur, user_id: str, sachivalayam_id: int, raw_staff_id: 
 def list_locations(cur, level: str, parent_id: int | None = None) -> list[dict]:
     if level not in ("state", "district", "mandal", "sachivalayam"):
         raise InspectionError("invalid_level", "Invalid location level.")
+    loc_cols = _get_table_columns(cur, "administrative_locations")
+    panchayat_expr = "panchayat_name" if "panchayat_name" in loc_cols else "NULL::text AS panchayat_name"
+    lcb_expr = "lcb_code" if "lcb_code" in loc_cols else "NULL::text AS lcb_code"
+
     if level == "state":
         cur.execute(
-            """
-            SELECT id, level, name, code, parent_id
+            f"""
+            SELECT id, level, name, code, parent_id, {panchayat_expr}, {lcb_expr}
             FROM public.administrative_locations
             WHERE level = 'state'
             ORDER BY name ASC
@@ -307,8 +415,8 @@ def list_locations(cur, level: str, parent_id: int | None = None) -> list[dict]:
         if parent_id is None:
             raise InspectionError("missing_parent", "parent_id is required for this level.")
         cur.execute(
-            """
-            SELECT id, level, name, code, parent_id
+            f"""
+            SELECT id, level, name, code, parent_id, {panchayat_expr}, {lcb_expr}
             FROM public.administrative_locations
             WHERE level = %s AND parent_id = %s
             ORDER BY name ASC
@@ -316,6 +424,106 @@ def list_locations(cur, level: str, parent_id: int | None = None) -> list[dict]:
             (level, int(parent_id)),
         )
     return [dict(r) for r in cur.fetchall()]
+
+
+def create_sachivalayam_location(actor_ctx: dict, payload: dict, ip_address: str) -> dict:
+    if actor_ctx.get("role_code") != "super_admin":
+        raise InspectionError("forbidden", "Only Super Admin can add new Sachivalayams.", 403)
+
+    mandal_id = _parse_positive_int(payload.get("mandal_id"), "mandal_id")
+    sachivalayam_name = _capitalize_person_name(payload.get("name") or payload.get("sachivalayam_name"))
+    if not 2 <= len(sachivalayam_name) <= 120:
+        raise InspectionError("invalid_name", "Sachivalayam name must be 2 to 120 characters.")
+
+    panchayat_name = _capitalize_person_name(payload.get("panchayat_name") or payload.get("panchayat"))
+    if not 2 <= len(panchayat_name) <= 120:
+        raise InspectionError("invalid_panchayat", "Panchayat name must be 2 to 120 characters.")
+
+    lcb_code = _collapse_spaces(payload.get("lcb_code") or payload.get("lcb")).upper()
+    if not lcb_code or not LCB_CODE_RE.match(lcb_code):
+        raise InspectionError(
+            "invalid_lcb",
+            "Enter a valid LCB code (letters, numbers, hyphen, underscore, or slash; no spaces).",
+        )
+
+    with get_db() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            loc_cols = _get_table_columns(cur, "administrative_locations")
+            if "panchayat_name" not in loc_cols or "lcb_code" not in loc_cols:
+                raise InspectionError(
+                    "schema_update_required",
+                    "Run the ALTER TABLE SQL in Supabase to add panchayat_name and lcb_code to public.administrative_locations first.",
+                    500,
+                )
+
+            cur.execute(
+                """
+                SELECT m.id, m.name AS mandal_name, d.name AS district_name, st.code AS state_code
+                FROM public.administrative_locations m
+                JOIN public.administrative_locations d ON d.id = m.parent_id
+                JOIN public.administrative_locations st ON st.id = d.parent_id
+                WHERE m.id = %s AND m.level = 'mandal'
+                """,
+                (mandal_id,),
+            )
+            mandal = cur.fetchone()
+            if not mandal:
+                raise InspectionError("invalid_mandal", "Selected mandal does not exist.")
+
+            cur.execute(
+                """
+                SELECT id FROM public.administrative_locations
+                WHERE level = 'sachivalayam'
+                  AND parent_id = %s
+                  AND lower(trim(name)) = lower(trim(%s))
+                LIMIT 1
+                """,
+                (mandal_id, sachivalayam_name),
+            )
+            if cur.fetchone():
+                raise InspectionError(
+                    "duplicate_location",
+                    f"'{sachivalayam_name}' already exists in {mandal['mandal_name']} mandal.",
+                    409,
+                )
+
+            st_prefix = re.sub(r"[^A-Z0-9]", "", (mandal["state_code"] or "IN").upper())[:4] or "IN"
+            lcb_slug = re.sub(r"[^A-Z0-9-]", "", lcb_code)[:24] or "UNIT"
+            loc_code = f"{st_prefix}-LCB-{lcb_slug}"
+            cur.execute("SELECT 1 FROM public.administrative_locations WHERE code = %s LIMIT 1", (loc_code,))
+            if cur.fetchone():
+                loc_code = f"{st_prefix}-LCB-{lcb_slug}-{secrets.token_hex(2).upper()}"
+
+            cur.execute(
+                """
+                INSERT INTO public.administrative_locations
+                    (level, name, code, parent_id, panchayat_name, lcb_code)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id, level, name, code, parent_id, panchayat_name, lcb_code
+                """,
+                ("sachivalayam", sachivalayam_name, loc_code, mandal_id, panchayat_name, lcb_code),
+            )
+            created = dict(cur.fetchone())
+
+            log_audit(
+                cur,
+                actor_ctx["user_id"],
+                actor_ctx["role_code"],
+                "sachivalayam_created",
+                "administrative_locations",
+                str(created["id"]),
+                {
+                    "name": sachivalayam_name,
+                    "panchayat_name": panchayat_name,
+                    "lcb_code": lcb_code,
+                    "mandal_id": mandal_id,
+                    "mandal_name": mandal["mandal_name"],
+                    "district_name": mandal["district_name"],
+                },
+                ip_address,
+            )
+
+    return {"location": created}
 
 
 def _deadline_dict(row: dict | None) -> dict | None:
@@ -361,6 +569,8 @@ def _get_active_deadline(cur, state_id: int | None = None) -> dict | None:
 
 
 def get_super_admin_overview(cur) -> dict:
+    code_expr, panchayat_expr, lcb_expr = _loc_meta_sql(cur, sc_alias="sc", sa_alias="sa")
+
     cur.execute(
         """
         SELECT
@@ -407,6 +617,23 @@ def get_super_admin_overview(cur) -> dict:
 
     cur.execute(
         """
+        SELECT crop_damage, COUNT(*) AS farmer_count, COALESCE(SUM(cultivated_acres), 0) AS total_acres
+        FROM public.inspection_farmers
+        GROUP BY crop_damage
+        """
+    )
+    dmg_map = {r["crop_damage"]: r for r in cur.fetchall()}
+    damage_summary = [
+        {
+            "crop_damage": label,
+            "farmer_count": int(dmg_map[label]["farmer_count"]) if label in dmg_map else 0,
+            "total_acres": float(dmg_map[label]["total_acres"]) if label in dmg_map else 0.0,
+        }
+        for label in CROP_DAMAGE_OPTIONS
+    ]
+
+    cur.execute(
+        f"""
         SELECT
             u.id::text AS user_id,
             u.full_name,
@@ -417,7 +644,11 @@ def get_super_admin_overview(cur) -> dict:
             r.name AS role_name,
             COALESCE(dd.name, sd.name) AS district_name,
             COALESCE(dst.name, sst.name) AS state_name,
+            sm.name AS mandal_name,
             sc.name AS sachivalayam_name,
+            {code_expr} AS sachivalayam_code,
+            {panchayat_expr} AS panchayat_name,
+            {lcb_expr} AS lcb_code,
             u.created_at,
             (
                 SELECT v.staff_id_masked
@@ -465,6 +696,7 @@ def get_super_admin_overview(cur) -> dict:
         "stats": stats,
         "submission_counts": submission_counts,
         "crop_summary": crop_summary,
+        "damage_summary": damage_summary,
         "deadline": _get_active_deadline(cur),
         "accounts": accounts,
         "audit_logs": audit_logs,
@@ -476,6 +708,7 @@ def get_district_admin_overview(cur, ctx: dict) -> dict:
     if not district_id:
         raise InspectionError("no_assignment", "No district is assigned to your account.", 403)
 
+    code_expr, panchayat_expr, lcb_expr = _loc_meta_sql(cur, sc_alias="sc", sa_alias="sa")
     deadline = _get_active_deadline(cur, ctx.get("district_state_id"))
     active_deadline_id = deadline["id"] if deadline else None
 
@@ -523,11 +756,36 @@ def get_district_admin_overview(cur, ctx: dict) -> dict:
 
     cur.execute(
         """
+        SELECT f.crop_damage, COUNT(*) AS farmer_count, COALESCE(SUM(f.cultivated_acres), 0) AS total_acres
+        FROM public.inspection_farmers f
+        JOIN public.administrative_locations sc ON sc.id = f.sachivalayam_id
+        JOIN public.administrative_locations m ON m.id = sc.parent_id
+        WHERE m.parent_id = %s
+        GROUP BY f.crop_damage
+        """,
+        (district_id,),
+    )
+    dmg_map = {r["crop_damage"]: r for r in cur.fetchall()}
+    damage_summary = [
+        {
+            "crop_damage": label,
+            "farmer_count": int(dmg_map[label]["farmer_count"]) if label in dmg_map else 0,
+            "total_acres": float(dmg_map[label]["total_acres"]) if label in dmg_map else 0.0,
+        }
+        for label in CROP_DAMAGE_OPTIONS
+    ]
+
+    cur.execute(
+        f"""
         SELECT
             sc.id AS sachivalayam_id,
             sc.name AS sachivalayam_name,
-            sc.code AS sachivalayam_code,
+            {code_expr} AS sachivalayam_code,
+            sc.code AS location_code,
+            {panchayat_expr} AS panchayat_name,
+            {lcb_expr} AS lcb_code,
             m.name AS mandal_name,
+            sa.user_id::text AS staff_user_id,
             gu.full_name AS staff_name,
             sub.id AS submission_id,
             sub.reference_number,
@@ -553,15 +811,58 @@ def get_district_admin_overview(cur, ctx: dict) -> dict:
         item["submitted_at"] = item["submitted_at"].isoformat() if item["submitted_at"] else None
         sachivalayams.append(item)
 
+    cur.execute(
+        f"""
+        SELECT
+            u.id::text AS user_id,
+            u.full_name,
+            u.email,
+            u.phone,
+            u.is_active,
+            sc.id AS sachivalayam_id,
+            sc.name AS sachivalayam_name,
+            {code_expr} AS sachivalayam_code,
+            {panchayat_expr} AS panchayat_name,
+            {lcb_expr} AS lcb_code,
+            m.name AS mandal_name,
+            u.created_at,
+            (
+                SELECT v.staff_id_masked
+                FROM public.staff_verification_ids v
+                WHERE v.user_id = u.id
+                  AND v.sachivalayam_id = sa.sachivalayam_id
+                  AND v.is_revoked = FALSE
+                ORDER BY v.created_at DESC
+                LIMIT 1
+            ) AS active_staff_id_masked
+        FROM public.staff_assignments sa
+        JOIN public.government_users u ON u.id = sa.user_id
+        JOIN public.government_roles r ON r.id = u.role_id AND r.code = 'sachivalayam_staff'
+        JOIN public.administrative_locations sc ON sc.id = sa.sachivalayam_id
+        JOIN public.administrative_locations m ON m.id = sc.parent_id
+        WHERE m.parent_id = %s
+        ORDER BY m.name ASC, sc.name ASC, u.created_at DESC
+        """,
+        (district_id,),
+    )
+    staff_accounts = []
+    for r in cur.fetchall():
+        item = dict(r)
+        item["created_at"] = item["created_at"].isoformat() if item["created_at"] else None
+        staff_accounts.append(item)
+
     return {
         "assignment": {
             "state_name": ctx.get("district_state_name"),
+            "district_id": district_id,
             "district_name": ctx.get("district_name"),
         },
         "stats": stats,
         "crop_summary": crop_summary,
+        "damage_summary": damage_summary,
         "deadline": deadline,
         "sachivalayams": sachivalayams,
+        "staff_accounts": staff_accounts,
     }
 
 
@@ -629,6 +930,8 @@ def get_staff_overview(cur, ctx: dict) -> dict:
             "mandal_name": ctx.get("mandal_name"),
             "sachivalayam_name": ctx.get("sachivalayam_name"),
             "sachivalayam_code": ctx.get("sachivalayam_code"),
+            "panchayat_name": ctx.get("panchayat_name"),
+            "lcb_code": ctx.get("lcb_code"),
             "masked_staff_id": ctx.get("active_staff_id_masked"),
         },
         "deadline": deadline,
@@ -644,11 +947,20 @@ def get_staff_overview(cur, ctx: dict) -> dict:
 
 
 def create_government_account(actor_ctx: dict, payload: dict, ip_address: str) -> dict:
+    actor_role = actor_ctx.get("role_code")
+    if actor_role not in ("super_admin", "district_admin"):
+        raise InspectionError("forbidden", "You are not authorized to create government accounts.", 403)
+
     role_code = (payload.get("role_code") or "").strip()
-    if role_code not in ("district_admin", "sachivalayam_staff"):
+    if actor_role == "district_admin":
+        if not actor_ctx.get("district_id"):
+            raise InspectionError("no_assignment", "No district is assigned to your account.", 403)
+        if role_code != "sachivalayam_staff":
+            raise InspectionError("forbidden", "District Admins can only create Sachivalayam Staff accounts.", 403)
+    elif role_code not in ("district_admin", "sachivalayam_staff"):
         raise InspectionError("invalid_role", "Role must be district_admin or sachivalayam_staff.")
 
-    full_name = (payload.get("full_name") or "").strip()
+    full_name = _capitalize_person_name(payload.get("full_name"))
     if not 2 <= len(full_name) <= 120:
         raise InspectionError("invalid_name", "Full name must be 2 to 120 characters.")
 
@@ -667,7 +979,21 @@ def create_government_account(actor_ctx: dict, payload: dict, ip_address: str) -
     except (ValueError, TypeError):
         raise InspectionError("invalid_location", "Select a valid assigned location.")
 
-    # Validate location type & get state code BEFORE creating the Supabase Auth user
+    sachivalayam_code = None
+    if role_code == "sachivalayam_staff":
+        sachivalayam_code = _collapse_spaces(payload.get("sachivalayam_code")).upper()
+        if not sachivalayam_code:
+            raise InspectionError(
+                "missing_sachivalayam_code",
+                "Sachivalayam Code is required when creating a Sachivalayam Staff account.",
+            )
+        if not SACHIVALAYAM_CODE_RE.match(sachivalayam_code):
+            raise InspectionError(
+                "invalid_sachivalayam_code",
+                "Sachivalayam Code must be 2 to 40 characters using letters, numbers, '-', '_', or '/' (no spaces).",
+            )
+
+    # Validate location type, district scope, schema & state code BEFORE creating the Supabase Auth user
     with get_db() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SELECT id FROM public.government_roles WHERE code = %s", (role_code,))
@@ -689,20 +1015,47 @@ def create_government_account(actor_ctx: dict, payload: dict, ip_address: str) -
                 if not loc_row:
                     raise InspectionError("invalid_location", "Selected district does not exist.")
             else:
-                cur.execute(
-                    """
-                    SELECT sc.id, sc.name, st.code AS state_code
-                    FROM public.administrative_locations sc
-                    JOIN public.administrative_locations m ON m.id = sc.parent_id
-                    JOIN public.administrative_locations d ON d.id = m.parent_id
-                    JOIN public.administrative_locations st ON st.id = d.parent_id
-                    WHERE sc.id = %s AND sc.level = 'sachivalayam'
-                    """,
-                    (location_id,),
-                )
-                loc_row = cur.fetchone()
-                if not loc_row:
-                    raise InspectionError("invalid_location", "Selected Sachivalayam does not exist.")
+                sa_cols = _get_table_columns(cur, "staff_assignments")
+                if "sachivalayam_code" not in sa_cols:
+                    raise InspectionError(
+                        "schema_update_required",
+                        "Run the ALTER TABLE SQL in Supabase to add sachivalayam_code to public.staff_assignments first.",
+                        500,
+                    )
+                if actor_role == "district_admin":
+                    cur.execute(
+                        """
+                        SELECT sc.id, sc.name, st.code AS state_code
+                        FROM public.administrative_locations sc
+                        JOIN public.administrative_locations m ON m.id = sc.parent_id
+                        JOIN public.administrative_locations d ON d.id = m.parent_id
+                        JOIN public.administrative_locations st ON st.id = d.parent_id
+                        WHERE sc.id = %s AND sc.level = 'sachivalayam' AND d.id = %s
+                        """,
+                        (location_id, actor_ctx["district_id"]),
+                    )
+                    loc_row = cur.fetchone()
+                    if not loc_row:
+                        raise InspectionError(
+                            "forbidden_location",
+                            "Selected Sachivalayam / GP is not inside your assigned district.",
+                            403,
+                        )
+                else:
+                    cur.execute(
+                        """
+                        SELECT sc.id, sc.name, st.code AS state_code
+                        FROM public.administrative_locations sc
+                        JOIN public.administrative_locations m ON m.id = sc.parent_id
+                        JOIN public.administrative_locations d ON d.id = m.parent_id
+                        JOIN public.administrative_locations st ON st.id = d.parent_id
+                        WHERE sc.id = %s AND sc.level = 'sachivalayam'
+                        """,
+                        (location_id,),
+                    )
+                    loc_row = cur.fetchone()
+                    if not loc_row:
+                        raise InspectionError("invalid_location", "Selected Sachivalayam does not exist.")
                 state_code = loc_row["state_code"]
 
     ok, auth_result = supabase_admin_create_user(email, password, full_name, role_code)
@@ -733,10 +1086,10 @@ def create_government_account(actor_ctx: dict, payload: dict, ip_address: str) -
                 else:
                     cur.execute(
                         """
-                        INSERT INTO public.staff_assignments (user_id, sachivalayam_id, assigned_by)
-                        VALUES (%s::uuid, %s, %s::uuid)
+                        INSERT INTO public.staff_assignments (user_id, sachivalayam_id, assigned_by, sachivalayam_code)
+                        VALUES (%s::uuid, %s, %s::uuid, %s)
                         """,
-                        (new_uid, location_id, actor_ctx["user_id"]),
+                        (new_uid, location_id, actor_ctx["user_id"], sachivalayam_code),
                     )
                     issued_staff_id = generate_staff_id(state_code)
                     masked_staff_id = mask_staff_id(issued_staff_id)
@@ -760,22 +1113,188 @@ def create_government_account(actor_ctx: dict, payload: dict, ip_address: str) -
                         "created_role": role_code,
                         "email": email,
                         "location_id": location_id,
+                        "sachivalayam_code": sachivalayam_code,
                         "masked_staff_id": masked_staff_id,
                     },
                     ip_address,
                 )
+    except psycopg2.Error as err:
+        supabase_admin_delete_user(new_uid)
+        if getattr(err, "pgcode", None) == "23505":
+            raise InspectionError(
+                "assignment_exists",
+                "This location already has an officer assigned or the email is already in use.",
+                409,
+            )
+        raise
     except Exception:
         supabase_admin_delete_user(new_uid)
         raise
 
     return {
         "user_id": new_uid,
+        "full_name": full_name,
         "email": email,
         "role_code": role_code,
-        "issued_staff_id": issued_staff_id,  # Shown once to Super Admin; never stored in plaintext
+        "sachivalayam_code": sachivalayam_code,
+        "issued_staff_id": issued_staff_id,  # Shown once; never stored in plaintext
         "masked_staff_id": masked_staff_id,
     }
 
+
+def delete_government_account(actor_ctx: dict, target_user_id: str, purge_data: bool = False) -> dict:
+    actor_role = actor_ctx.get("role_code")
+    if actor_role not in ("super_admin", "district_admin"):
+        raise InspectionError("forbidden", "You are not authorized to delete government accounts.", 403)
+
+    uid = validate_uuid(target_user_id, "user_id")
+    if uid == actor_ctx.get("user_id"):
+        raise InspectionError("cannot_self_delete", "You cannot delete your own account.", 400)
+
+    purge_flag = bool(purge_data)
+    sub_ids = []
+    farmer_ids = []
+    audit_ids = []
+
+    # Phase 1: Validate permissions & collect linked IDs, then close DB transaction (no locks held)
+    with get_db() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT
+                    u.id::text AS user_id,
+                    u.email,
+                    u.full_name,
+                    r.code AS role_code,
+                    da.district_id AS admin_district_id,
+                    sd.id AS staff_district_id
+                FROM public.government_users u
+                JOIN public.government_roles r ON r.id = u.role_id
+                LEFT JOIN public.district_assignments da ON da.user_id = u.id
+                LEFT JOIN public.staff_assignments sa ON sa.user_id = u.id
+                LEFT JOIN public.administrative_locations sc ON sc.id = sa.sachivalayam_id
+                LEFT JOIN public.administrative_locations sm ON sm.id = sc.parent_id
+                LEFT JOIN public.administrative_locations sd ON sd.id = sm.parent_id
+                WHERE u.id = %s::uuid
+                LIMIT 1
+                """,
+                (uid,),
+            )
+            target = cur.fetchone()
+            if not target:
+                raise InspectionError("user_not_found", "Government account not found.", 404)
+
+            target_role = target["role_code"]
+            target_email = target["email"] or ""
+
+            if target_role == "super_admin":
+                raise InspectionError("cannot_delete_super_admin", "Super Admin accounts cannot be deleted.", 403)
+
+            if actor_role == "district_admin":
+                if not actor_ctx.get("district_id"):
+                    raise InspectionError("no_assignment", "No district is assigned to your account.", 403)
+                if target_role != "sachivalayam_staff":
+                    raise InspectionError("forbidden", "District Admins can only delete Sachivalayam Staff accounts.", 403)
+                if target["staff_district_id"] != actor_ctx["district_id"]:
+                    raise InspectionError("forbidden", "You can only delete staff accounts inside your assigned district.", 403)
+
+            allow_purge = purge_flag and target_role == "sachivalayam_staff"
+
+            if allow_purge:
+                cur.execute(
+                    "SELECT id FROM public.inspection_submissions WHERE staff_user_id = %s::uuid",
+                    (uid,),
+                )
+                sub_ids = [r["id"] for r in cur.fetchall()]
+                cur.execute(
+                    "SELECT id FROM public.inspection_farmers WHERE created_by = %s::uuid",
+                    (uid,),
+                )
+                farmer_ids = [r["id"] for r in cur.fetchall()]
+
+            if target_email:
+                cur.execute(
+                    """
+                    SELECT id FROM public.inspection_audit_logs
+                    WHERE actor_user_id = %s::uuid
+                       OR target_id = %s
+                       OR lower(COALESCE(details->>'email', '')) = lower(%s)
+                    """,
+                    (uid, uid, target_email),
+                )
+            else:
+                cur.execute(
+                    "SELECT id FROM public.inspection_audit_logs WHERE actor_user_id = %s::uuid OR target_id = %s",
+                    (uid, uid),
+                )
+            audit_ids = [r["id"] for r in cur.fetchall()]
+
+    # Phase 2: Delete from Supabase Auth with zero DB locks held (avoids cascade deadlock)
+    ok, msg = supabase_admin_delete_user_checked(uid)
+    if not ok:
+        raise InspectionError("auth_delete_failed", msg, 502)
+
+    # Phase 3: Clean up any remaining DB rows (safe even if Auth deletion already cascaded)
+    purged_submissions = 0
+    purged_farmers = 0
+    with get_db() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            if allow_purge:
+                if sub_ids:
+                    cur.execute("DELETE FROM public.inspection_farmers WHERE submission_id = ANY(%s)", (sub_ids,))
+                    purged_farmers += cur.rowcount
+                if farmer_ids:
+                    cur.execute("DELETE FROM public.inspection_farmers WHERE id = ANY(%s)", (farmer_ids,))
+                    purged_farmers += cur.rowcount
+                if sub_ids:
+                    cur.execute("DELETE FROM public.inspection_submissions WHERE id = ANY(%s)", (sub_ids,))
+                    purged_submissions += cur.rowcount
+
+            unlink_targets = [
+                ("inspection_submissions", "reviewed_by"),
+                ("inspection_submissions", "staff_user_id"),
+                ("inspection_farmers", "created_by"),
+                ("inspection_farmers", "updated_by"),
+                ("inspection_deadlines", "updated_by"),
+                ("district_assignments", "assigned_by"),
+                ("staff_assignments", "assigned_by"),
+                ("staff_verification_ids", "created_by"),
+                ("government_users", "created_by"),
+            ]
+            for tbl, col in unlink_targets:
+                cur.execute(f"UPDATE public.{tbl} SET {col} = NULL WHERE {col} = %s::uuid", (uid,))
+
+            cur.execute("DELETE FROM public.staff_verification_ids WHERE user_id = %s::uuid", (uid,))
+            cur.execute("DELETE FROM public.staff_assignments WHERE user_id = %s::uuid", (uid,))
+            cur.execute("DELETE FROM public.district_assignments WHERE user_id = %s::uuid", (uid,))
+
+            if audit_ids:
+                cur.execute("DELETE FROM public.inspection_audit_logs WHERE id = ANY(%s)", (audit_ids,))
+            if target_email:
+                cur.execute(
+                    """
+                    DELETE FROM public.inspection_audit_logs
+                    WHERE actor_user_id = %s::uuid
+                       OR target_id = %s
+                       OR lower(COALESCE(details->>'email', '')) = lower(%s)
+                    """,
+                    (uid, uid, target_email),
+                )
+            else:
+                cur.execute(
+                    "DELETE FROM public.inspection_audit_logs WHERE actor_user_id = %s::uuid OR target_id = %s",
+                    (uid, uid),
+                )
+
+            cur.execute("DELETE FROM public.government_users WHERE id = %s::uuid", (uid,))
+
+    return {
+        "deleted_user_id": uid,
+        "deleted_email": target_email,
+        "deleted_role": target_role,
+        "purged_submissions": purged_submissions,
+        "purged_farmers": purged_farmers,
+    }
 
 def regenerate_staff_id(actor_ctx: dict, target_user_id: str, ip_address: str) -> dict:
     uid = validate_uuid(target_user_id, "user_id")
@@ -961,18 +1480,12 @@ def _parse_positive_int(raw, field_name: str = "id") -> int:
     return val
 
 
-def _collapse_spaces(raw) -> str:
-    if raw is None:
-        return ""
-    return " ".join(str(raw).strip().split())
-
-
 def validate_farmer_payload(raw: dict, row_label: str = "") -> dict:
     prefix = f"{row_label}: " if row_label else ""
     if not isinstance(raw, dict):
         raise InspectionError("invalid_payload", f"{prefix}Invalid farmer record.")
 
-    farmer_name = _collapse_spaces(raw.get("farmer_name"))
+    farmer_name = _capitalize_person_name(raw.get("farmer_name"))
     if not 2 <= len(farmer_name) <= 120:
         raise InspectionError("invalid_name", f"{prefix}Farmer name must be 2 to 120 characters.")
 
@@ -980,7 +1493,7 @@ def validate_farmer_payload(raw: dict, row_label: str = "") -> dict:
     if not PHONE_RE.match(mobile_number):
         raise InspectionError("invalid_mobile", f"{prefix}Mobile number must be 10 digits starting with 6, 7, 8, or 9.")
 
-    village_name = _collapse_spaces(raw.get("village_name"))
+    village_name = _capitalize_person_name(raw.get("village_name"))
     if not 2 <= len(village_name) <= 120:
         raise InspectionError("invalid_village", f"{prefix}Village name must be 2 to 120 characters.")
 
@@ -1256,6 +1769,8 @@ def _build_staff_farmers_data(cur, ctx: dict) -> dict:
             "mandal_name": ctx.get("mandal_name"),
             "sachivalayam_name": ctx.get("sachivalayam_name"),
             "sachivalayam_code": ctx.get("sachivalayam_code"),
+            "panchayat_name": ctx.get("panchayat_name"),
+            "lcb_code": ctx.get("lcb_code"),
             "masked_staff_id": ctx.get("active_staff_id_masked"),
         },
         "deadline": deadline,
@@ -1549,7 +2064,6 @@ def save_staff_draft_batch(actor_ctx: dict, raw_rows: list | None, ip_address: s
                     400,
                 )
 
-            # Check duplicate (mobile_number, lower(crop_name)) on the final post-save state
             final_keys = {}
             for row_id, key in existing_map.items():
                 if row_id not in seen_update_ids:
@@ -1773,7 +2287,6 @@ def final_submit_staff_submission(actor_ctx: dict, ip_address: str) -> dict:
                     400,
                 )
 
-            # Server-side re-validation across every saved row before locking
             seen_keys = set()
             total_acres = Decimal("0.00")
             for idx, r in enumerate(rows, start=1):
@@ -1879,8 +2392,11 @@ def get_district_submission_detail(actor_ctx: dict, submission_id_raw) -> dict:
 
     with get_db() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            code_expr, panchayat_expr, lcb_expr = _loc_meta_sql(
+                cur, sc_alias="sc", sa_alias=None, sa_user_expr="sub.staff_user_id"
+            )
             cur.execute(
-                """
+                f"""
                 SELECT
                     sub.id AS submission_id,
                     sub.reference_number,
@@ -1891,7 +2407,9 @@ def get_district_submission_detail(actor_ctx: dict, submission_id_raw) -> dict:
                     sub.updated_at,
                     d.period_name,
                     sc.name AS sachivalayam_name,
-                    sc.code AS sachivalayam_code,
+                    {code_expr} AS sachivalayam_code,
+                    {panchayat_expr} AS panchayat_name,
+                    {lcb_expr} AS lcb_code,
                     m.name AS mandal_name,
                     dist.name AS district_name,
                     st.name AS state_name,
@@ -2156,8 +2674,11 @@ def save_deadline(actor_ctx: dict, payload: dict, ip_address: str) -> dict:
 def get_super_admin_submissions(cur, state_id: int | None = None, status_filter: str | None = None) -> list[dict]:
     if status_filter and status_filter not in SUBMISSION_STATUS_OPTIONS:
         raise InspectionError("invalid_status", "Invalid submission status filter.")
+    code_expr, panchayat_expr, lcb_expr = _loc_meta_sql(
+        cur, sc_alias="sc", sa_alias=None, sa_user_expr="sub.staff_user_id"
+    )
     cur.execute(
-        """
+        f"""
         SELECT
             sub.id AS submission_id,
             sub.reference_number,
@@ -2171,6 +2692,9 @@ def get_super_admin_submissions(cur, state_id: int | None = None, status_filter:
             dist.name AS district_name,
             m.name AS mandal_name,
             sc.name AS sachivalayam_name,
+            {code_expr} AS sachivalayam_code,
+            {panchayat_expr} AS panchayat_name,
+            {lcb_expr} AS lcb_code,
             gu.full_name AS staff_name,
             rev.full_name AS reviewer_name,
             (SELECT COUNT(*) FROM public.inspection_farmers f WHERE f.submission_id = sub.id) AS farmer_count,
@@ -2252,6 +2776,9 @@ def export_farmers_csv(
 
     with get_db() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            code_expr, panchayat_expr, lcb_expr = _loc_meta_sql(
+                cur, sc_alias="sc", sa_alias=None, sa_user_expr="sub.staff_user_id"
+            )
             cur.execute(
                 f"""
                 SELECT
@@ -2260,7 +2787,9 @@ def export_farmers_csv(
                     dist.name AS district_name,
                     m.name AS mandal_name,
                     sc.name AS sachivalayam_name,
-                    sc.code AS sachivalayam_code,
+                    {code_expr} AS sachivalayam_code,
+                    {panchayat_expr} AS panchayat_name,
+                    {lcb_expr} AS lcb_code,
                     sub.reference_number,
                     sub.status AS submission_status,
                     sub.submitted_at,
@@ -2309,6 +2838,8 @@ def export_farmers_csv(
             "Mandal",
             "Sachivalayam",
             "Sachivalayam Code",
+            "Panchayat",
+            "LCB Code",
             "Reference Number",
             "Submission Status",
             "Submitted At (UTC)",
@@ -2332,6 +2863,8 @@ def export_farmers_csv(
                 _csv_safe(r["mandal_name"]),
                 _csv_safe(r["sachivalayam_name"]),
                 _csv_safe(r["sachivalayam_code"]),
+                _csv_safe(r["panchayat_name"]),
+                _csv_safe(r["lcb_code"]),
                 _csv_safe(r["reference_number"]),
                 _csv_safe(r["submission_status"]),
                 r["submitted_at"].isoformat() if r["submitted_at"] else "",

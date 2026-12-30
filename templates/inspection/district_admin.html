@@ -1,6 +1,10 @@
 {% extends "inspection/base_gov.html" %}
 {% block title %}District Admin Dashboard - AgriSmart AI{% endblock %}
 
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+{% endblock %}
+
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-start mb-4 gap-2">
   <div>
@@ -13,10 +17,13 @@
     <span id="distDeadline" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2">
       Loading...
     </span>
+    <button type="button" id="openAddStaffBtn" class="btn btn-sm btn-gov rounded-pill px-3">
+      <i class="bi bi-person-plus-fill me-1"></i>Add Staff
+    </button>
     <a id="distExportBtn" href="/api/inspection/export/csv" class="btn btn-sm btn-outline-success rounded-pill px-3">
       <i class="bi bi-download me-1"></i>Export District CSV
     </a>
-    <button type="button" id="distRefreshBtn" class="btn btn-sm btn-gov rounded-pill px-3">
+    <button type="button" id="distRefreshBtn" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
       <i class="bi bi-arrow-clockwise me-1"></i>Refresh
     </button>
   </div>
@@ -52,6 +59,42 @@
   </div>
 </div>
 
+<!-- CHARTS: OVERALL CROPS (PIE) & CROP DAMAGE (BAR) -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="card-gov p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0" style="color:#14532d;">
+          <i class="bi bi-pie-chart-fill me-2 text-success"></i>Overall Crops (Cultivated Acres)
+        </h6>
+        <span class="small text-muted">Pie</span>
+      </div>
+      <div style="position:relative;height:270px;">
+        <canvas id="dCropPieChart"></canvas>
+        <div id="dCropPieEmpty" class="position-absolute top-50 start-50 translate-middle text-muted small text-center">
+          No crop registrations yet.
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card-gov p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0" style="color:#14532d;">
+          <i class="bi bi-bar-chart-fill me-2 text-success"></i>Crop Damage Breakdown (Optional Field)
+        </h6>
+        <span class="small text-muted">Bar (Farmers)</span>
+      </div>
+      <div style="position:relative;height:270px;">
+        <canvas id="dDamageBarChart"></canvas>
+        <div id="dDamageBarEmpty" class="position-absolute top-50 start-50 translate-middle text-muted small text-center">
+          No farmer entries yet.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- SACHIVALAYAM / GP SUBMISSIONS TABLE -->
 <div class="card-gov p-4 mb-4">
   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -62,7 +105,7 @@
       <div id="distSubCount" class="small text-muted mt-1">Loading submissions...</div>
     </div>
     <div class="d-flex flex-wrap gap-2">
-      <input type="text" id="distSearchInput" class="form-control form-control-sm rounded-3" style="width:210px;" placeholder="Search GP, mandal, staff, ref...">
+      <input type="text" id="distSearchInput" class="form-control form-control-sm rounded-3" style="width:230px;" placeholder="Search GP, code, mandal, LCB, ref...">
       <select id="distMandalFilter" class="form-select form-select-sm rounded-3" style="width:175px;">
         <option value="">All Mandals</option>
       </select>
@@ -90,6 +133,7 @@
         <tr>
           <th>Mandal</th>
           <th>Sachivalayam / GP</th>
+          <th>Sachivalayam Code</th>
           <th>Assigned Staff</th>
           <th>Reference No.</th>
           <th class="text-end">Farmers</th>
@@ -100,7 +144,7 @@
         </tr>
       </thead>
       <tbody id="distSubBody">
-        <tr><td colspan="9" class="text-muted text-center py-3">Loading...</td></tr>
+        <tr><td colspan="10" class="text-muted text-center py-3">Loading...</td></tr>
       </tbody>
     </table>
   </div>
@@ -110,6 +154,40 @@
     <nav aria-label="District submissions pagination">
       <ul id="distPaginationBar" class="pagination pagination-sm mb-0"></ul>
     </nav>
+  </div>
+</div>
+
+<!-- DISTRICT STAFF ACCOUNTS -->
+<div class="card-gov p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <h5 class="fw-bold mb-0" style="color:#14532d;">
+        <i class="bi bi-people-fill me-2 text-success"></i>Sachivalayam Staff Accounts (Assigned District Only)
+      </h5>
+      <div id="distStaffCount" class="small text-muted mt-1">Loading staff accounts...</div>
+    </div>
+    <button type="button" id="openAddStaffBtn2" class="btn btn-sm btn-outline-success rounded-pill px-3">
+      <i class="bi bi-plus-circle me-1"></i>Add Sachivalayam Staff
+    </button>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Full Name</th>
+          <th>Email</th>
+          <th>Mandal</th>
+          <th>Sachivalayam / GP</th>
+          <th>Sachivalayam Code</th>
+          <th>Masked Staff ID</th>
+          <th>Status</th>
+          <th class="text-nowrap">Action</th>
+        </tr>
+      </thead>
+      <tbody id="distStaffBody">
+        <tr><td colspan="8" class="text-muted text-center py-3">Loading...</td></tr>
+      </tbody>
+    </table>
   </div>
 </div>
 
@@ -135,15 +213,127 @@
   </div>
 </div>
 
+<!-- ADD STAFF MODAL -->
+<div class="modal fade" id="addStaffModal" tabindex="-1" aria-labelledby="addStaffModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form id="addStaffForm" class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-bottom">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="addStaffModalLabel" style="color:#14532d;">Add Sachivalayam Staff</h5>
+          <div class="small text-muted">District: {{ gov_user.district_name }}, {{ gov_user.district_state_name }}</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="addStaffAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+        <div class="mb-3">
+          <label for="stFullName" class="form-label small fw-semibold">Full Name *</label>
+          <input type="text" id="stFullName" class="form-control rounded-3" placeholder="Starts with capital letter" minlength="2" maxlength="120" required>
+        </div>
+        <div class="mb-3">
+          <label for="stEmail" class="form-label small fw-semibold">Official Email *</label>
+          <input type="email" id="stEmail" class="form-control rounded-3" maxlength="255" required>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-md-6">
+            <label for="stPassword" class="form-label small fw-semibold">Password (8–72 chars) *</label>
+            <div class="input-group">
+              <input type="password" id="stPassword" class="form-control rounded-start-3" minlength="8" maxlength="72" required>
+              <button type="button" id="toggleStPasswordBtn" class="btn btn-outline-secondary rounded-end-3" aria-label="Show password" title="Show / Hide Password">
+                <i class="bi bi-eye"></i>
+              </button>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label for="stPhone" class="form-label small fw-semibold">Mobile (Optional)</label>
+            <input type="tel" id="stPhone" class="form-control rounded-3" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10-digit number">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label for="stMandal" class="form-label small fw-semibold">Mandal *</label>
+          <select id="stMandal" class="form-select rounded-3" required>
+            <option value="">Select Mandal...</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label for="stSachivalayam" class="form-label small fw-semibold">Sachivalayam / GP *</label>
+          <select id="stSachivalayam" class="form-select rounded-3" required disabled>
+            <option value="">Select Mandal first...</option>
+          </select>
+        </div>
+        <div class="mb-1">
+          <label for="stSachivalayamCode" class="form-label small fw-semibold">Sachivalayam Code *</label>
+          <input type="text" id="stSachivalayamCode" class="form-control rounded-3 font-monospace text-uppercase" maxlength="40" placeholder="e.g. 10990123 or AP-SCH-01" required>
+          <div class="form-text small">Required when assigning any Sachivalayam Staff member.</div>
+        </div>
+      </div>
+      <div class="modal-footer border-top">
+        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" id="addStaffSubmitBtn" class="btn btn-gov rounded-3 px-4">Create Staff &amp; Generate ID</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ISSUED STAFF ID (SHOWN ONCE) MODAL -->
+<div class="modal fade" id="issuedIdModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-bottom">
+        <h5 class="modal-title fw-bold mb-0" style="color:#14532d;">Staff Verification ID (Shown Once)</h5>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted mb-2">
+          Copy and share this Staff Verification ID securely with <strong id="issuedStaffEmail"></strong>. It is stored only as a hash and cannot be viewed again.
+        </p>
+        <div class="input-group">
+          <input type="text" id="issuedStaffIdValue" class="form-control font-monospace fw-bold text-center fs-5" readonly>
+          <button type="button" id="copyStaffIdBtn" class="btn btn-outline-success">Copy</button>
+        </div>
+        <div id="copyStaffIdMsg" class="small text-success mt-2 d-none">Copied to clipboard.</div>
+      </div>
+      <div class="modal-footer border-top">
+        <button type="button" class="btn btn-gov rounded-3 px-4" data-bs-dismiss="modal">Done</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PERMANENT DELETE STAFF MODAL -->
+<div class="modal fade" id="deleteStaffModal" tabindex="-1" aria-labelledby="deleteStaffModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-bottom">
+        <h5 class="modal-title fw-bold text-danger mb-0" id="deleteStaffModalLabel">Permanently Delete Staff</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="delStaffAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+        <p class="small mb-2">
+          This will <strong>permanently delete</strong> <strong id="delStaffName"></strong> (<span id="delStaffEmail" class="font-monospace"></span>) from Supabase Auth and remove all account, assignment, Staff ID, and matching user audit records from the database. This cannot be undone.
+        </p>
+        <div class="form-check mt-3 p-2 rounded-3 bg-light border">
+          <input class="form-check-input ms-1" type="checkbox" id="delStaffPurgeChk">
+          <label class="form-check-label small ms-2" for="delStaffPurgeChk">
+            Also permanently delete this staff member's submissions &amp; farmer entries (use for test accounts only).
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer border-top">
+        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="confirmDeleteStaffBtn" class="btn btn-danger rounded-3 px-4">Delete Permanently</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- SUBMISSION REVIEW MODAL -->
 <div class="modal fade" id="reviewModal" tabindex="-1" aria-labelledby="reviewModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content rounded-4 border-0 shadow">
       <div class="modal-header border-bottom">
         <div>
-          <h5 class="modal-title fw-bold mb-0" id="reviewModalLabel" style="color:#14532d;">
-            Submission Review
-          </h5>
+          <h5 class="modal-title fw-bold mb-0" id="reviewModalLabel" style="color:#14532d;">Submission Review</h5>
           <div id="revModalSubTitle" class="small text-muted"></div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -151,11 +341,15 @@
       <div class="modal-body">
         <div id="revAlert" class="alert d-none py-2 px-3 small mb-3"></div>
 
-        <!-- METADATA SUMMARY -->
         <div class="row g-2 p-3 rounded-3 mb-3 small" style="background:#f3f7f4;border:1px solid #d5e6db;">
           <div class="col-6 col-md-3">
             <span class="text-muted d-block">Reference No.</span>
             <strong id="revRefNo" class="font-monospace">-</strong>
+          </div>
+          <div class="col-6 col-md-3">
+            <span class="text-muted d-block">Sachivalayam Code</span>
+            <strong id="revSachCode" class="font-monospace">-</strong>
+            <div id="revPanchayatLcb" class="text-muted" style="font-size:.74rem;"></div>
           </div>
           <div class="col-6 col-md-3">
             <span class="text-muted d-block">Status</span>
@@ -166,12 +360,10 @@
             <strong id="revStaffName">-</strong>
             <div id="revStaffEmail" class="text-muted" style="font-size:.75rem;"></div>
           </div>
-          <div class="col-6 col-md-3">
-            <span class="text-muted d-block">Submitted At</span>
-            <strong id="revSubmittedAt">-</strong>
-          </div>
           <div class="col-12 mt-2 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
+              <span class="text-muted">Submitted:</span>
+              <strong id="revSubmittedAt" class="me-3">-</strong>
               <span class="text-muted">Reviewer Info:</span>
               <span id="revReviewerInfo" class="fw-semibold ms-1">-</span>
             </div>
@@ -186,7 +378,6 @@
           </div>
         </div>
 
-        <!-- CROP SUMMARY INSIDE MODAL -->
         <h6 class="fw-bold mb-2" style="color:#14532d;">Crop-wise Totals</h6>
         <div class="table-responsive mb-3">
           <table class="table table-sm table-bordered align-middle mb-0">
@@ -204,7 +395,6 @@
           </table>
         </div>
 
-        <!-- FARMER RECORDS INSIDE MODAL -->
         <h6 class="fw-bold mb-2" style="color:#14532d;">
           Farmer Entries (<span id="revFarmerCount">0</span>)
         </h6>
@@ -229,7 +419,6 @@
           </table>
         </div>
 
-        <!-- REVIEW DECISION PANEL -->
         <div id="revActionPanel" class="p-3 rounded-3 border bg-light-subtle">
           <label for="revRemarksInput" class="form-label small fw-semibold mb-1">
             Review Remarks <span class="text-muted fw-normal">(Required when returning for correction; min 5 chars, max 1000)</span>
@@ -273,13 +462,20 @@
     'Locked': 'bg-dark text-white',
   };
   const VALID_CSV_STATUSES = new Set([
-    'Draft',
-    'Submitted',
-    'Under Review',
-    'Returned for Correction',
-    'Approved',
-    'Locked',
+    'Draft', 'Submitted', 'Under Review', 'Returned for Correction', 'Approved', 'Locked',
   ]);
+  const CROP_COLORS = [
+    '#1b7f3b', '#2e9f54', '#0d9488', '#d97706', '#2563eb', '#7c3aed',
+    '#db2777', '#65a30d', '#ea580c', '#0284c7', '#64748b', '#9333ea',
+  ];
+  const DAMAGE_COLORS = {
+    'No Damage': '#1b7f3b',
+    'Low Damage': '#eab308',
+    'Moderate Damage': '#f97316',
+    'Severe Damage': '#ef4444',
+    'Complete Crop Loss': '#991b1b',
+  };
+  const SACHIVALAYAM_CODE_RE = /^[A-Z0-9][A-Z0-9/_-]{1,39}$/;
   const ACTION_CONFIRM = {
     under_review: null,
     return: 'Return this submission to the Sachivalayam Staff for correction? Editing will re-open for them.',
@@ -287,58 +483,255 @@
     lock: 'Permanently lock this approved submission? No further review changes will be allowed.',
   };
 
-  const reviewModalEl = document.getElementById('reviewModal');
-  const reviewModal = new bootstrap.Modal(reviewModalEl);
+  const reviewModal = new bootstrap.Modal(document.getElementById('reviewModal'));
+  const addStaffModal = new bootstrap.Modal(document.getElementById('addStaffModal'));
+  const issuedIdModal = new bootstrap.Modal(document.getElementById('issuedIdModal'));
+  const deleteStaffModal = new bootstrap.Modal(document.getElementById('deleteStaffModal'));
+
+  const stPassword = document.getElementById('stPassword');
+  const toggleStPasswordBtn = document.getElementById('toggleStPasswordBtn');
+  const stSachivalayamCode = document.getElementById('stSachivalayamCode');
 
   const distState = {
     sachivalayams: [],
+    staffAccounts: [],
     activeSubmissionId: null,
     activeStatus: null,
+    pendingDeleteUserId: null,
     page: 1,
     pageSize: 50,
+    cropPieChart: null,
+    damageBarChart: null,
   };
+
+  function capitalizeAsciiWords(text) {
+    return String(text || '').replace(/(^|[\s.\-'])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+  }
+
+  function attachAutoCapitalize(inputId) {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const next = capitalizeAsciiWords(el.value);
+      if (next !== el.value) {
+        el.value = next;
+        try {
+          if (typeof start === 'number' && typeof end === 'number') el.setSelectionRange(start, end);
+        } catch (_) {}
+      }
+    });
+    el.addEventListener('blur', () => {
+      el.value = capitalizeAsciiWords(el.value.trim().replace(/\s+/g, ' '));
+    });
+  }
+
+  attachAutoCapitalize('stFullName');
+
+  stSachivalayamCode.addEventListener('input', (e) => {
+    e.target.value = e.target.value.toUpperCase().replace(/\s+/g, '');
+  });
+
+  // Show / Hide password toggle in Add Staff modal
+  toggleStPasswordBtn.addEventListener('click', () => {
+    const show = stPassword.type === 'password';
+    stPassword.type = show ? 'text' : 'password';
+    toggleStPasswordBtn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    const icon = toggleStPasswordBtn.querySelector('i');
+    if (icon) icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+  });
+
+  function resetStPasswordVisibility() {
+    stPassword.type = 'password';
+    toggleStPasswordBtn.setAttribute('aria-label', 'Show password');
+    const icon = toggleStPasswordBtn.querySelector('i');
+    if (icon) icon.className = 'bi bi-eye';
+  }
 
   function formatAcres(val) {
     return Number(val || 0).toFixed(2);
   }
-
   function formatPct(val) {
     if (val === null || val === undefined || val === '') return '-';
     return Number(val).toFixed(2).replace(/\.00$/, '') + '%';
   }
-
   function formatDate(iso) {
     if (!iso) return '-';
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString();
   }
 
+  function renderCropPieChart(cropSummary) {
+    const canvas = document.getElementById('dCropPieChart');
+    const emptyEl = document.getElementById('dCropPieEmpty');
+    if (distState.cropPieChart) {
+      distState.cropPieChart.destroy();
+      distState.cropPieChart = null;
+    }
+    if (!cropSummary || !cropSummary.length || typeof Chart === 'undefined') {
+      canvas.classList.add('d-none');
+      emptyEl.classList.remove('d-none');
+      return;
+    }
+    canvas.classList.remove('d-none');
+    emptyEl.classList.add('d-none');
+    const totalAcres = cropSummary.reduce((acc, c) => acc + Number(c.total_acres || 0), 0);
+
+    distState.cropPieChart = new Chart(canvas, {
+      type: 'pie',
+      data: {
+        labels: cropSummary.map(c => c.crop_name),
+        datasets: [{
+          data: cropSummary.map(c => Number(Number(c.total_acres || 0).toFixed(2))),
+          backgroundColor: cropSummary.map((_, idx) => CROP_COLORS[idx % CROP_COLORS.length]),
+          borderColor: '#ffffff',
+          borderWidth: 2,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12, padding: 10, font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              label(ctx) {
+                const row = cropSummary[ctx.dataIndex];
+                const pct = totalAcres > 0 ? ((Number(row.total_acres || 0) / totalAcres) * 100).toFixed(1) : '0.0';
+                return `${row.crop_name}: ${formatAcres(row.total_acres)} acres (${pct}%) • ${row.farmer_count} farmer(s), ${row.damaged_farmers} damaged`;
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  function renderDamageBarChart(damageSummary) {
+    const canvas = document.getElementById('dDamageBarChart');
+    const emptyEl = document.getElementById('dDamageBarEmpty');
+    if (distState.damageBarChart) {
+      distState.damageBarChart.destroy();
+      distState.damageBarChart = null;
+    }
+    const items = Array.isArray(damageSummary) ? damageSummary : [];
+    const totalCount = items.reduce((acc, d) => acc + Number(d.farmer_count || 0), 0);
+    if (!items.length || totalCount === 0 || typeof Chart === 'undefined') {
+      canvas.classList.add('d-none');
+      emptyEl.classList.remove('d-none');
+      return;
+    }
+    canvas.classList.remove('d-none');
+    emptyEl.classList.add('d-none');
+
+    distState.damageBarChart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: items.map(d => d.crop_damage),
+        datasets: [{
+          label: 'Farmers',
+          data: items.map(d => Number(d.farmer_count || 0)),
+          backgroundColor: items.map(d => DAMAGE_COLORS[d.crop_damage] || '#64748b'),
+          borderRadius: 6,
+          maxBarThickness: 56,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: { precision: 0 },
+            title: { display: true, text: 'Farmers' },
+          },
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label(ctx) {
+                const row = items[ctx.dataIndex];
+                return `${row.farmer_count} farmer(s) • ${formatAcres(row.total_acres)} acres`;
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
   function syncExportLink() {
     const filterVal = document.getElementById('distStatusFilter').value;
     const btn = document.getElementById('distExportBtn');
-    if (VALID_CSV_STATUSES.has(filterVal)) {
-      btn.href = '/api/inspection/export/csv?status=' + encodeURIComponent(filterVal);
-    } else {
-      btn.href = '/api/inspection/export/csv';
-    }
+    btn.href = VALID_CSV_STATUSES.has(filterVal)
+      ? '/api/inspection/export/csv?status=' + encodeURIComponent(filterVal)
+      : '/api/inspection/export/csv';
   }
 
-  function populateMandalFilter(items) {
-    const sel = document.getElementById('distMandalFilter');
-    const prev = sel.value;
+  function populateMandalDropdowns(items) {
     const mandals = Array.from(new Set(items.map(r => r.mandal_name).filter(Boolean))).sort((a, b) => a.localeCompare(b));
-    sel.textContent = '';
+
+    const filterSel = document.getElementById('distMandalFilter');
+    const prevFilter = filterSel.value;
+    filterSel.textContent = '';
     const optAll = document.createElement('option');
     optAll.value = '';
     optAll.textContent = 'All Mandals';
-    sel.appendChild(optAll);
+    filterSel.appendChild(optAll);
     mandals.forEach(m => {
       const opt = document.createElement('option');
       opt.value = m;
       opt.textContent = m;
-      sel.appendChild(opt);
+      filterSel.appendChild(opt);
     });
-    if (mandals.includes(prev)) sel.value = prev;
+    if (mandals.includes(prevFilter)) filterSel.value = prevFilter;
+
+    const addSel = document.getElementById('stMandal');
+    const prevAdd = addSel.value;
+    addSel.textContent = '';
+    const optPick = document.createElement('option');
+    optPick.value = '';
+    optPick.textContent = 'Select Mandal...';
+    addSel.appendChild(optPick);
+    mandals.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m;
+      addSel.appendChild(opt);
+    });
+    if (mandals.includes(prevAdd)) addSel.value = prevAdd;
+  }
+
+  function syncAddStaffGpOptions() {
+    const mandal = document.getElementById('stMandal').value;
+    const gpSel = document.getElementById('stSachivalayam');
+    gpSel.textContent = '';
+    if (!mandal) {
+      gpSel.disabled = true;
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Select Mandal first...';
+      gpSel.appendChild(opt);
+      return;
+    }
+    const gps = distState.sachivalayams.filter(r => r.mandal_name === mandal);
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Select Sachivalayam / GP...';
+    gpSel.appendChild(placeholder);
+    gps.forEach(g => {
+      const opt = document.createElement('option');
+      opt.value = g.sachivalayam_id;
+      const meta = [];
+      if (g.panchayat_name) meta.push(`GP: ${g.panchayat_name}`);
+      if (g.lcb_code) meta.push(`LCB: ${g.lcb_code}`);
+      if (g.staff_user_id) meta.push(`Assigned: ${g.staff_name || 'Staff'}`);
+      opt.textContent = meta.length ? `${g.sachivalayam_name} (${meta.join(' | ')})` : g.sachivalayam_name;
+      gpSel.appendChild(opt);
+    });
+    gpSel.disabled = false;
   }
 
   function getFilteredRows() {
@@ -350,7 +743,7 @@
       if (mandalVal && r.mandal_name !== mandalVal) return false;
       if (statusVal && r.status !== statusVal) return false;
       if (q) {
-        const hay = `${r.sachivalayam_name || ''} ${r.sachivalayam_code || ''} ${r.mandal_name || ''} ${r.staff_name || ''} ${r.reference_number || ''}`.toLowerCase();
+        const hay = `${r.sachivalayam_name || ''} ${r.sachivalayam_code || ''} ${r.panchayat_name || ''} ${r.lcb_code || ''} ${r.mandal_name || ''} ${r.staff_name || ''} ${r.reference_number || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -370,7 +763,6 @@
     const start = (distState.page - 1) * distState.pageSize + 1;
     const end = Math.min(totalItems, distState.page * distState.pageSize);
     info.textContent = `Showing ${start}–${end} of ${totalItems} (Page ${distState.page} of ${totalPages})`;
-
     if (totalPages <= 1) return;
 
     function addBtn(label, page, disabled, active) {
@@ -423,7 +815,7 @@
         distState.sachivalayams.length ? 'No units match your search/filters.' : 'No Sachivalayams / GPs found for this district.',
         'text-muted text-center py-3'
       );
-      td.colSpan = 9;
+      td.colSpan = 10;
       tr.appendChild(td);
       subBody.appendChild(tr);
       renderPagination(0, 1);
@@ -433,7 +825,20 @@
     slice.forEach(r => {
       const tr = document.createElement('tr');
       tr.appendChild(setElText('td', r.mandal_name));
-      tr.appendChild(setElText('td', r.sachivalayam_name, 'fw-semibold'));
+
+      const tdGp = document.createElement('td');
+      tdGp.appendChild(setElText('div', r.sachivalayam_name, 'fw-semibold'));
+      if (r.panchayat_name || r.lcb_code) {
+        const meta = [];
+        if (r.panchayat_name) meta.push(`GP: ${r.panchayat_name}`);
+        if (r.lcb_code) meta.push(`LCB: ${r.lcb_code}`);
+        const metaDiv = setElText('div', meta.join(' | '), 'text-muted');
+        metaDiv.style.fontSize = '.74rem';
+        tdGp.appendChild(metaDiv);
+      }
+      tr.appendChild(tdGp);
+
+      tr.appendChild(setElText('td', r.sachivalayam_code || '-', 'font-monospace small text-nowrap'));
       tr.appendChild(setElText('td', r.staff_name || 'Unassigned'));
       tr.appendChild(setElText('td', r.reference_number || '-', 'font-monospace small'));
       tr.appendChild(setElText('td', r.farmer_count || 0, 'text-end'));
@@ -473,6 +878,61 @@
     });
 
     renderPagination(filtered.length, totalPages);
+  }
+
+  function renderStaffTable(items) {
+    document.getElementById('distStaffCount').textContent =
+      `${items.length} Sachivalayam Staff account(s) in assigned district`;
+
+    const body = document.getElementById('distStaffBody');
+    body.textContent = '';
+    if (!items.length) {
+      const tr = document.createElement('tr');
+      const td = setElText('td', 'No Sachivalayam Staff assigned in this district yet.', 'text-muted text-center py-3');
+      td.colSpan = 8;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+
+    items.forEach(s => {
+      const tr = document.createElement('tr');
+      tr.appendChild(setElText('td', s.full_name, 'fw-semibold'));
+      tr.appendChild(setElText('td', s.email, 'small'));
+      tr.appendChild(setElText('td', s.mandal_name));
+
+      const tdGp = document.createElement('td');
+      tdGp.appendChild(setElText('div', s.sachivalayam_name));
+      if (s.panchayat_name || s.lcb_code) {
+        const meta = [];
+        if (s.panchayat_name) meta.push(`GP: ${s.panchayat_name}`);
+        if (s.lcb_code) meta.push(`LCB: ${s.lcb_code}`);
+        const metaDiv = setElText('div', meta.join(' | '), 'text-muted');
+        metaDiv.style.fontSize = '.74rem';
+        tdGp.appendChild(metaDiv);
+      }
+      tr.appendChild(tdGp);
+
+      tr.appendChild(setElText('td', s.sachivalayam_code || '-', 'font-monospace small text-nowrap'));
+      tr.appendChild(setElText('td', s.active_staff_id_masked || 'None', 'font-monospace small'));
+
+      const tdSt = document.createElement('td');
+      tdSt.appendChild(setElText(
+        'span',
+        s.is_active ? 'Active' : 'Inactive',
+        s.is_active ? 'badge bg-success-subtle text-success rounded-pill' : 'badge bg-secondary-subtle text-secondary rounded-pill'
+      ));
+      tr.appendChild(tdSt);
+
+      const tdAct = document.createElement('td');
+      const delBtn = setElText('button', 'Delete', 'btn btn-sm btn-outline-danger rounded-3 px-3');
+      delBtn.type = 'button';
+      delBtn.addEventListener('click', () => openDeleteStaffModal(s));
+      tdAct.appendChild(delBtn);
+      tr.appendChild(tdAct);
+
+      body.appendChild(tr);
+    });
   }
 
   function renderCropSummary(items) {
@@ -515,10 +975,121 @@
     }
 
     distState.sachivalayams = Array.isArray(data.sachivalayams) ? data.sachivalayams : [];
-    populateMandalFilter(distState.sachivalayams);
+    distState.staffAccounts = Array.isArray(data.staff_accounts) ? data.staff_accounts : [];
+    populateMandalDropdowns(distState.sachivalayams);
+    syncAddStaffGpOptions();
     renderSubmissionsTable();
+    renderStaffTable(distState.staffAccounts);
     renderCropSummary(data.crop_summary || []);
+    renderCropPieChart(data.crop_summary || []);
+    renderDamageBarChart(data.damage_summary || []);
   }
+
+  function openAddStaffModal() {
+    document.getElementById('addStaffForm').reset();
+    resetStPasswordVisibility();
+    document.getElementById('addStaffAlert').classList.add('d-none');
+    syncAddStaffGpOptions();
+    addStaffModal.show();
+  }
+
+  function openDeleteStaffModal(staff) {
+    distState.pendingDeleteUserId = staff.user_id;
+    document.getElementById('delStaffName').textContent = staff.full_name;
+    document.getElementById('delStaffEmail').textContent = staff.email;
+    document.getElementById('delStaffPurgeChk').checked = false;
+    document.getElementById('delStaffAlert').classList.add('d-none');
+    deleteStaffModal.show();
+  }
+
+  document.getElementById('openAddStaffBtn').addEventListener('click', openAddStaffModal);
+  document.getElementById('openAddStaffBtn2').addEventListener('click', openAddStaffModal);
+  document.getElementById('stMandal').addEventListener('change', syncAddStaffGpOptions);
+
+  document.getElementById('addStaffForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const fullName = capitalizeAsciiWords(document.getElementById('stFullName').value.trim().replace(/\s+/g, ' '));
+    const sachCode = stSachivalayamCode.value.trim().toUpperCase().replace(/\s+/g, '');
+
+    if (!sachCode || !SACHIVALAYAM_CODE_RE.test(sachCode)) {
+      showToast(
+        'addStaffAlert',
+        'Enter a valid Sachivalayam Code (2–40 chars: letters, numbers, -, _, or /; no spaces).',
+        'warning'
+      );
+      stSachivalayamCode.focus();
+      return;
+    }
+
+    const btn = document.getElementById('addStaffSubmitBtn');
+    btn.disabled = true;
+    document.getElementById('addStaffAlert').classList.add('d-none');
+    try {
+      const payload = {
+        full_name: fullName,
+        email: document.getElementById('stEmail').value.trim(),
+        password: stPassword.value,
+        phone: document.getElementById('stPhone').value.trim() || null,
+        location_id: Number(document.getElementById('stSachivalayam').value),
+        sachivalayam_code: sachCode,
+      };
+      const res = await govFetch('/api/inspection/district-admin/staff', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      addStaffModal.hide();
+      resetStPasswordVisibility();
+      document.getElementById('issuedStaffEmail').textContent = res.email;
+      document.getElementById('issuedStaffIdValue').value = res.issued_staff_id || '';
+      document.getElementById('copyStaffIdMsg').classList.add('d-none');
+      issuedIdModal.show();
+      showToast('distAlert', `Staff account created for ${res.email} (Code: ${res.sachivalayam_code}).`, 'success');
+      await refreshOverview();
+    } catch (err) {
+      showToast('addStaffAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('copyStaffIdBtn').addEventListener('click', async () => {
+    const val = document.getElementById('issuedStaffIdValue').value;
+    try {
+      await navigator.clipboard.writeText(val);
+      document.getElementById('copyStaffIdMsg').classList.remove('d-none');
+    } catch (_) {
+      document.getElementById('issuedStaffIdValue').select();
+    }
+  });
+
+  document.getElementById('confirmDeleteStaffBtn').addEventListener('click', async () => {
+    const uid = distState.pendingDeleteUserId;
+    if (!uid) return;
+    const btn = document.getElementById('confirmDeleteStaffBtn');
+    btn.disabled = true;
+    document.getElementById('delStaffAlert').classList.add('d-none');
+    try {
+      const purgeData = document.getElementById('delStaffPurgeChk').checked;
+     const qs = purgeData ? '?purge_data=1' : '';
+      const res = await govFetch(
+        `/api/inspection/district-admin/staff/${encodeURIComponent(uid)}${qs}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ purge_data: purgeData }),
+        }
+      );
+      deleteStaffModal.hide();
+      const extra = res.purged_submissions || res.purged_farmers
+        ? ` (${res.purged_submissions} submission(s), ${res.purged_farmers} farmer row(s) purged)`
+        : '';
+      showToast('distAlert', `Permanently deleted ${res.deleted_email}${extra}.`, 'success');
+      await refreshOverview();
+    } catch (err) {
+      showToast('delStaffAlert', err.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   function syncReviewButtons(status) {
     const btnUnder = document.getElementById('btnUnderReview');
@@ -573,6 +1144,11 @@
       document.getElementById('revModalSubTitle').textContent =
         `${sub.mandal_name} Mandal, ${sub.district_name}, ${sub.state_name} • ${sub.period_name}`;
       document.getElementById('revRefNo').textContent = sub.reference_number || 'Not submitted yet';
+      document.getElementById('revSachCode').textContent = sub.sachivalayam_code || '-';
+      const meta = [];
+      if (sub.panchayat_name) meta.push(`GP: ${sub.panchayat_name}`);
+      if (sub.lcb_code) meta.push(`LCB: ${sub.lcb_code}`);
+      document.getElementById('revPanchayatLcb').textContent = meta.join(' | ');
 
       const stBadge = document.getElementById('revStatusBadge');
       stBadge.textContent = sub.status;

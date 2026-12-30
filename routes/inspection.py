@@ -28,6 +28,21 @@ def _err(e: INS.InspectionError):
     return jsonify(ok=False, error=e.code, message=e.message), e.status
 
 
+def _read_purge_flag() -> bool:
+    q = (request.args.get("purge_data") or "").strip().lower()
+    if q in ("1", "true", "yes"):
+        return True
+    if q in ("0", "false", "no"):
+        return False
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return False
+    val = payload.get("purge_data", False)
+    if isinstance(val, str):
+        return val.strip().lower() in ("1", "true", "yes")
+    return bool(val)
+
+
 def _load_verified_gov_user():
     gov_sess = session.get("gov_user")
     if not gov_sess or not gov_sess.get("user_id"):
@@ -176,6 +191,7 @@ def api_gov_login():
                         "full_name": ctx["full_name"],
                         "sachivalayam_id": ctx["sachivalayam_id"],
                         "sachivalayam_name": ctx["sachivalayam_name"],
+                        "sachivalayam_code": ctx.get("sachivalayam_code"),
                         "mandal_name": ctx["mandal_name"],
                         "district_name": ctx["staff_district_name"],
                         "state_name": ctx["staff_state_name"],
@@ -190,6 +206,7 @@ def api_gov_login():
                             "email": ctx["email"],
                             "full_name": ctx["full_name"],
                             "sachivalayam_name": ctx["sachivalayam_name"],
+                            "sachivalayam_code": ctx.get("sachivalayam_code"),
                         },
                     )
 
@@ -319,6 +336,19 @@ def api_list_locations(ctx):
         return _err(e)
 
 
+@bp.post("/api/inspection/super-admin/locations/sachivalayam")
+@gov_required(["super_admin"])
+def api_create_sachivalayam_location(ctx):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(ok=False, error="invalid_payload", message="Send a valid JSON object."), 400
+    try:
+        result = INS.create_sachivalayam_location(ctx, payload, _client_ip())
+        return jsonify(ok=True, **result), 201
+    except INS.InspectionError as e:
+        return _err(e)
+
+
 @bp.get("/api/inspection/super-admin/overview")
 @gov_required(["super_admin"])
 def api_super_admin_overview(ctx):
@@ -334,10 +364,23 @@ def api_super_admin_overview(ctx):
 @bp.post("/api/inspection/super-admin/accounts")
 @gov_required(["super_admin"])
 def api_create_gov_account(ctx):
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(ok=False, error="invalid_payload", message="Send a valid JSON object."), 400
     try:
         result = INS.create_government_account(ctx, payload, _client_ip())
         return jsonify(ok=True, **result), 201
+    except INS.InspectionError as e:
+        return _err(e)
+
+
+@bp.delete("/api/inspection/super-admin/accounts/<target_user_id>")
+@gov_required(["super_admin"])
+def api_delete_gov_account(ctx, target_user_id):
+    purge_data = _read_purge_flag()
+    try:
+        result = INS.delete_government_account(ctx, target_user_id, purge_data=purge_data)
+        return jsonify(ok=True, **result)
     except INS.InspectionError as e:
         return _err(e)
 
@@ -387,6 +430,32 @@ def api_district_admin_overview(ctx):
         return _err(e)
 
 
+@bp.post("/api/inspection/district-admin/staff")
+@gov_required(["district_admin"])
+def api_district_admin_create_staff(ctx):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(ok=False, error="invalid_payload", message="Send a valid JSON object."), 400
+    clean_payload = dict(payload)
+    clean_payload["role_code"] = "sachivalayam_staff"  # locked server-side
+    try:
+        result = INS.create_government_account(ctx, clean_payload, _client_ip())
+        return jsonify(ok=True, **result), 201
+    except INS.InspectionError as e:
+        return _err(e)
+
+
+@bp.delete("/api/inspection/district-admin/staff/<target_user_id>")
+@gov_required(["district_admin"])
+def api_district_admin_delete_staff(ctx, target_user_id):
+    purge_data = _read_purge_flag()
+    try:
+        result = INS.delete_government_account(ctx, target_user_id, purge_data=purge_data)
+        return jsonify(ok=True, **result)
+    except INS.InspectionError as e:
+        return _err(e)
+
+
 @bp.get("/api/inspection/staff/overview")
 @gov_required(["sachivalayam_staff"])
 def api_staff_overview(ctx):
@@ -397,6 +466,7 @@ def api_staff_overview(ctx):
         return jsonify(ok=True, **data)
     except INS.InspectionError as e:
         return _err(e)
+
 
 # ================ STAGES 5-7: STAFF FARMER REGISTRATION APIs ================
 
@@ -457,7 +527,9 @@ def api_staff_save_draft(ctx):
         return jsonify(ok=True, **result)
     except INS.InspectionError as e:
         return _err(e)
-    # ================ STAGE 8: SUBMIT, REVIEW, DEADLINES & EXPORT ================
+
+
+# ================ STAGE 8: SUBMIT, REVIEW, DEADLINES & EXPORT ================
 
 @bp.post("/api/inspection/staff/submit")
 @gov_required(["sachivalayam_staff"])

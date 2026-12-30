@@ -43,6 +43,15 @@
     </p>
     <div class="d-flex flex-wrap align-items-center gap-2 small text-muted">
       <span>Staff ID: <code id="sMaskedId">{{ gov_user.active_staff_id_masked }}</code></span>
+      <span id="sSachivalayamCodeWrap" class="badge bg-light text-dark border {% if not gov_user.sachivalayam_code %}d-none{% endif %}">
+        Sachivalayam Code: <span id="sSachivalayamCode" class="font-monospace fw-semibold">{{ gov_user.sachivalayam_code or '' }}</span>
+      </span>
+      <span id="sPanchayatWrap" class="badge bg-light text-dark border {% if not gov_user.panchayat_name %}d-none{% endif %}">
+        Panchayat: <span id="sPanchayat">{{ gov_user.panchayat_name or '' }}</span>
+      </span>
+      <span id="sLcbWrap" class="badge bg-light text-dark border {% if not gov_user.lcb_code %}d-none{% endif %}">
+        LCB: <span id="sLcb" class="font-monospace">{{ gov_user.lcb_code or '' }}</span>
+      </span>
       <span id="staffRefBadge" class="badge bg-light text-dark border d-none"></span>
       <span id="sSavedAt" class="text-muted"></span>
       <span id="dirtyBadge" class="badge bg-warning text-dark d-none"></span>
@@ -129,7 +138,7 @@
   <form id="addFarmerForm" class="row g-3" novalidate>
     <div class="col-md-6 col-lg-3">
       <label for="fName" class="form-label small fw-semibold mb-1">Farmer Name *</label>
-      <input type="text" id="fName" class="form-control rounded-3" placeholder="e.g. Ramesh Reddy" minlength="2" maxlength="120" required>
+      <input type="text" id="fName" class="form-control rounded-3" placeholder="Starts with capital letter" minlength="2" maxlength="120" required>
     </div>
     <div class="col-md-6 col-lg-2">
       <label for="fMobile" class="form-label small fw-semibold mb-1">Mobile Number *</label>
@@ -253,36 +262,39 @@
   </div>
 </div>
 
-<!-- CROP SUMMARY TABLE + CHARTS -->
+<!-- CHARTS: OVERALL CROPS (PIE) & CROP DAMAGE (BAR) -->
 <div class="row g-4 mb-4">
-  <div class="col-lg-6">
+  <div class="col-lg-5">
     <div class="card-gov p-4 h-100">
       <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
         <h5 class="fw-bold mb-0" style="color:#14532d;">
-          <i class="bi bi-bar-chart-fill me-2 text-success"></i>Cultivated Acres by Crop
+          <i class="bi bi-pie-chart-fill me-2 text-success"></i>Overall Crops (Cultivated Acres)
         </h5>
+        <span class="small text-muted">Pie</span>
       </div>
       <div class="chart-wrap">
-        <canvas id="cropAcresChart"></canvas>
-        <div id="cropAcresEmpty" class="empty-chart">Add farmer records to view cultivated acres by crop.</div>
+        <canvas id="cropPieChart"></canvas>
+        <div id="cropPieEmpty" class="empty-chart">Add farmer records to view overall crops share.</div>
       </div>
     </div>
   </div>
-  <div class="col-lg-6">
+  <div class="col-lg-7">
     <div class="card-gov p-4 h-100">
       <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
         <h5 class="fw-bold mb-0" style="color:#14532d;">
-          <i class="bi bi-pie-chart-fill me-2 text-success"></i>Crop Damage Distribution
+          <i class="bi bi-bar-chart-fill me-2 text-success"></i>Crop Damage Breakdown (Optional Field)
         </h5>
+        <span class="small text-muted">Bar (Farmers)</span>
       </div>
       <div class="chart-wrap">
-        <canvas id="damageDistChart"></canvas>
-        <div id="damageDistEmpty" class="empty-chart">Add farmer records to view damage category distribution.</div>
+        <canvas id="damageBarChart"></canvas>
+        <div id="damageBarEmpty" class="empty-chart">Add farmer records to view crop damage breakdown.</div>
       </div>
     </div>
   </div>
 </div>
 
+<!-- CROP SUMMARY TABLE -->
 <div class="card-gov p-4">
   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h5 class="fw-bold mb-0" style="color:#14532d;">
@@ -429,12 +441,16 @@
 <script>
   const PHONE_RE = /^[6-9][0-9]{9}$/;
   const DEC2_RE = /^\d+(\.\d{1,2})?$/;
+  const CROP_COLORS = [
+    '#1b7f3b', '#2e9f54', '#0d9488', '#d97706', '#2563eb', '#7c3aed',
+    '#db2777', '#65a30d', '#ea580c', '#0284c7', '#64748b', '#9333ea',
+  ];
   const DAMAGE_COLORS = {
     'No Damage': '#1b7f3b',
-    'Low Damage': '#84cc16',
-    'Moderate Damage': '#f59e0b',
-    'Severe Damage': '#f97316',
-    'Complete Crop Loss': '#dc2626',
+    'Low Damage': '#eab308',
+    'Moderate Damage': '#f97316',
+    'Severe Damage': '#ef4444',
+    'Complete Crop Loss': '#991b1b',
   };
   const DAMAGE_BADGES = {
     'No Damage': 'bg-success-subtle text-success border border-success-subtle',
@@ -460,8 +476,8 @@
     deadline: null,
     page: 1,
     pageSize: 50,
-    cropChart: null,
-    damageChart: null,
+    cropPieChart: null,
+    damageBarChart: null,
     optionsInitialized: false,
   };
 
@@ -473,6 +489,34 @@
   function collapseSpaces(val) {
     return String(val || '').trim().replace(/\s+/g, ' ');
   }
+
+  function capitalizeAsciiWords(text) {
+    return String(text || '').replace(/(^|[\s.\-'])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+  }
+
+  function attachAutoCapitalize(inputId) {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const next = capitalizeAsciiWords(el.value);
+      if (next !== el.value) {
+        el.value = next;
+        try {
+          if (typeof start === 'number' && typeof end === 'number') el.setSelectionRange(start, end);
+        } catch (_) {}
+      }
+    });
+    el.addEventListener('blur', () => {
+      el.value = capitalizeAsciiWords(collapseSpaces(el.value));
+    });
+  }
+
+  attachAutoCapitalize('fName');
+  attachAutoCapitalize('fVillage');
+  attachAutoCapitalize('eName');
+  attachAutoCapitalize('eVillage');
 
   function formatPct(val) {
     if (val === null || val === undefined || val === '') return '-';
@@ -529,7 +573,7 @@
   }
 
   function validateFormFields(prefix, excludeRowKey) {
-    const name = collapseSpaces(document.getElementById(prefix + 'Name').value);
+    const name = capitalizeAsciiWords(collapseSpaces(document.getElementById(prefix + 'Name').value));
     if (name.length < 2 || name.length > 120) {
       return { error: 'Farmer name must be between 2 and 120 characters.' };
     }
@@ -539,7 +583,7 @@
       return { error: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.' };
     }
 
-    const village = collapseSpaces(document.getElementById(prefix + 'Village').value);
+    const village = capitalizeAsciiWords(collapseSpaces(document.getElementById(prefix + 'Village').value));
     if (village.length < 2 || village.length > 120) {
       return { error: 'Village name must be between 2 and 120 characters.' };
     }
@@ -664,6 +708,19 @@
   document.getElementById('fDamage').addEventListener('change', () => syncDamageDefault('fDamage', 'fDamagePct'));
   document.getElementById('eDamage').addEventListener('change', () => syncDamageDefault('eDamage', 'eDamagePct'));
 
+  function syncAssignmentBadge(wrapId, valId, value) {
+    const wrap = document.getElementById(wrapId);
+    const valEl = document.getElementById(valId);
+    if (!wrap || !valEl) return;
+    if (value) {
+      valEl.textContent = value;
+      wrap.classList.remove('d-none');
+    } else {
+      valEl.textContent = '';
+      wrap.classList.add('d-none');
+    }
+  }
+
   function applyServerData(data, opts = {}) {
     const { preservePending = false, removedId = null, savedTempKey = null } = opts;
 
@@ -678,8 +735,13 @@
     state.submission = data.submission || { status: 'Not Started', reference_number: null, updated_at: null };
     state.deadline = data.deadline || null;
 
-    if (data.assignment && data.assignment.masked_staff_id) {
-      document.getElementById('sMaskedId').textContent = data.assignment.masked_staff_id;
+    if (data.assignment) {
+      if (data.assignment.masked_staff_id) {
+        document.getElementById('sMaskedId').textContent = data.assignment.masked_staff_id;
+      }
+      syncAssignmentBadge('sSachivalayamCodeWrap', 'sSachivalayamCode', data.assignment.sachivalayam_code);
+      syncAssignmentBadge('sPanchayatWrap', 'sPanchayat', data.assignment.panchayat_name);
+      syncAssignmentBadge('sLcbWrap', 'sLcb', data.assignment.lcb_code);
     }
 
     if (!preservePending) {
@@ -1029,68 +1091,97 @@
   function renderCharts(cropSummary, damageSummary) {
     if (typeof Chart === 'undefined') return;
 
-    const cropCanvas = document.getElementById('cropAcresChart');
-    const cropEmpty = document.getElementById('cropAcresEmpty');
+    // 1. Overall Crops -> PIE CHART
+    const cropCanvas = document.getElementById('cropPieChart');
+    const cropEmpty = document.getElementById('cropPieEmpty');
+    if (state.cropPieChart) {
+      state.cropPieChart.destroy();
+      state.cropPieChart = null;
+    }
     if (!cropSummary.length) {
-      if (state.cropChart) { state.cropChart.destroy(); state.cropChart = null; }
       cropCanvas.classList.add('d-none');
       cropEmpty.classList.remove('d-none');
     } else {
       cropCanvas.classList.remove('d-none');
       cropEmpty.classList.add('d-none');
-      const labels = cropSummary.map(c => c.crop_name);
-      const values = cropSummary.map(c => Number(Number(c.total_acres).toFixed(2)));
-      if (state.cropChart) state.cropChart.destroy();
-      state.cropChart = new Chart(cropCanvas, {
-        type: 'bar',
+      const totalAcres = cropSummary.reduce((acc, c) => acc + Number(c.total_acres || 0), 0);
+      state.cropPieChart = new Chart(cropCanvas, {
+        type: 'pie',
         data: {
-          labels,
+          labels: cropSummary.map(c => c.crop_name),
           datasets: [{
-            label: 'Cultivated Acres',
-            data: values,
-            backgroundColor: '#1b7f3b',
-            borderRadius: 6,
-            maxBarThickness: 46,
-          }],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            y: { beginAtZero: true, title: { display: true, text: 'Acres' } },
-          },
-        },
-      });
-    }
-
-    const dmgCanvas = document.getElementById('damageDistChart');
-    const dmgEmpty = document.getElementById('damageDistEmpty');
-    const nonZeroDmg = damageSummary.filter(d => d.farmer_count > 0);
-    if (!nonZeroDmg.length) {
-      if (state.damageChart) { state.damageChart.destroy(); state.damageChart = null; }
-      dmgCanvas.classList.add('d-none');
-      dmgEmpty.classList.remove('d-none');
-    } else {
-      dmgCanvas.classList.remove('d-none');
-      dmgEmpty.classList.add('d-none');
-      if (state.damageChart) state.damageChart.destroy();
-      state.damageChart = new Chart(dmgCanvas, {
-        type: 'doughnut',
-        data: {
-          labels: nonZeroDmg.map(d => d.crop_damage),
-          datasets: [{
-            data: nonZeroDmg.map(d => d.farmer_count),
-            backgroundColor: nonZeroDmg.map(d => DAMAGE_COLORS[d.crop_damage] || '#6b7280'),
+            data: cropSummary.map(c => Number(Number(c.total_acres || 0).toFixed(2))),
+            backgroundColor: cropSummary.map((_, idx) => CROP_COLORS[idx % CROP_COLORS.length]),
+            borderColor: '#ffffff',
             borderWidth: 2,
-            borderColor: '#fff',
           }],
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { position: 'bottom', labels: { boxWidth: 12, padding: 10 } },
+            legend: { position: 'bottom', labels: { boxWidth: 12, padding: 10, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label(ctx) {
+                  const row = cropSummary[ctx.dataIndex];
+                  const pct = totalAcres > 0 ? ((Number(row.total_acres || 0) / totalAcres) * 100).toFixed(1) : '0.0';
+                  return `${row.crop_name}: ${formatAcres(row.total_acres)} acres (${pct}%) • ${row.farmer_count} farmer(s), ${row.damaged_farmers} damaged`;
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    // 2. Crop Damage (Optional) -> BAR CHART
+    const dmgCanvas = document.getElementById('damageBarChart');
+    const dmgEmpty = document.getElementById('damageBarEmpty');
+    if (state.damageBarChart) {
+      state.damageBarChart.destroy();
+      state.damageBarChart = null;
+    }
+    const items = Array.isArray(damageSummary) ? damageSummary : [];
+    const totalCount = items.reduce((acc, d) => acc + Number(d.farmer_count || 0), 0);
+    if (!items.length || totalCount === 0) {
+      dmgCanvas.classList.add('d-none');
+      dmgEmpty.classList.remove('d-none');
+    } else {
+      dmgCanvas.classList.remove('d-none');
+      dmgEmpty.classList.add('d-none');
+      state.damageBarChart = new Chart(dmgCanvas, {
+        type: 'bar',
+        data: {
+          labels: items.map(d => d.crop_damage),
+          datasets: [{
+            label: 'Farmers',
+            data: items.map(d => Number(d.farmer_count || 0)),
+            backgroundColor: items.map(d => DAMAGE_COLORS[d.crop_damage] || '#64748b'),
+            borderRadius: 6,
+            maxBarThickness: 56,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: { precision: 0 },
+              title: { display: true, text: 'Farmers' },
+            },
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label(ctx) {
+                  const row = items[ctx.dataIndex];
+                  return `${row.farmer_count} farmer(s) • ${formatAcres(row.total_acres)} acres`;
+                },
+              },
+            },
           },
         },
       });
